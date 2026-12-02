@@ -121,6 +121,7 @@ test.each([
       event: '$exception',
       options: { process_person_profile: false },
       properties: {
+        $exception_fingerprint: `announcements:${category}:fetch:fetch_error`,
         app_revision: revision,
         category,
         phase: 'fetch',

@@ -30,7 +30,7 @@ const capture = vi.fn<(...args: unknown[]) => void>();
 const captureException = vi.fn<(...args: unknown[]) => void>();
 const shutdown = vi.fn<() => Promise<void>>();
 const loggerError = vi.fn<(...args: unknown[]) => void>();
-const createClient = vi.fn<() => void>();
+const createClient = vi.fn<(...args: unknown[]) => void>();
 
 beforeEach(() => {
   vi.resetModules();
@@ -44,8 +44,8 @@ beforeEach(() => {
       public captureException = captureException;
       public shutdown = shutdown;
 
-      public constructor() {
-        createClient();
+      public constructor(...args: unknown[]) {
+        createClient(...args);
       }
     },
   }));
@@ -67,20 +67,11 @@ const emitEvents = (analytics: typeof Analytics): void => {
     runId,
     source: 'announcements',
   };
-  analytics.captureScrapeStarted(callerProperties);
   analytics.captureNotificationSent({
     ...callerProperties,
     ...deliveryCounts,
     count: 2,
     reason: 'completed',
-    source: 'announcements',
-    success: true,
-  });
-  analytics.captureSourceScraped({
-    ...callerProperties,
-    durationMs: 15,
-    recordsAdded: 2,
-    recordsTotal: 5,
     source: 'announcements',
     success: true,
   });
@@ -114,14 +105,6 @@ test('adds the startup revision to every existing event without changing operati
     [
       {
         distinctId: service,
-        event: 'scrape_started',
-        options: { process_person_profile: false },
-        properties: common,
-      },
-    ],
-    [
-      {
-        distinctId: service,
         event: 'notification_sent',
         options: { process_person_profile: false },
         properties: {
@@ -129,20 +112,6 @@ test('adds the startup revision to every existing event without changing operati
           ...wireCounts,
           count: 2,
           reason: 'completed',
-          success: true,
-        },
-      },
-    ],
-    [
-      {
-        distinctId: service,
-        event: 'source_scraped',
-        options: { process_person_profile: false },
-        properties: {
-          ...common,
-          duration_ms: 15,
-          records_added: 2,
-          records_total: 5,
           success: true,
         },
       },
@@ -201,6 +170,7 @@ test.each([
         distinctId: service,
         options: { process_person_profile: false },
         properties: {
+          $exception_fingerprint: 'announcements:error:fetch:fetch_error',
           category: 'error',
           phase: 'fetch',
           reason: 'fetch_error',
@@ -239,6 +209,7 @@ test.each(['f'.repeat(40), undefined])(
         distinctId: service,
         options: { process_person_profile: false },
         properties: {
+          $exception_fingerprint: 'announcements:error:fetch:fetch_error',
           app_revision: revision,
           category: 'error',
           phase: 'fetch',
@@ -299,9 +270,47 @@ test('SDK capture and shutdown failures remain fail-open', async () => {
     analytics.captureException(error, exceptionProperties);
   }).not.toThrow();
   await expect(analytics.shutdownAnalytics()).resolves.toBeUndefined();
-  expect(capture).toHaveBeenCalledTimes(4);
+  expect(capture).toHaveBeenCalledTimes(2);
   expect(captureException).toHaveBeenCalledOnce();
   expect(loggerError).toHaveBeenCalledExactlyOnceWith(
     'Failed to flush PostHog analytics',
   );
+});
+
+test('uses normal batching and the configured host', async () => {
+  await import('../src/utils/analytics.js');
+
+  expect(createClient).toHaveBeenCalledExactlyOnceWith(
+    'test-key',
+    expect.objectContaining({
+      flushAt: 20,
+      flushInterval: 10_000,
+      host: 'https://example.test',
+    }),
+  );
+});
+
+test('empty host falls back to the EU ingest host', async () => {
+  vi.stubEnv('POSTHOG_HOST', '');
+  await import('../src/utils/analytics.js');
+
+  expect(createClient).toHaveBeenCalledExactlyOnceWith(
+    'test-key',
+    expect.objectContaining({ host: 'https://eu.i.posthog.com' }),
+  );
+});
+
+test('exception fingerprint falls back to global without a source', async () => {
+  const analytics = await import('../src/utils/analytics.js');
+  analytics.captureException(new TypeError('synthetic'), {
+    phase: 'uncaught_exception',
+    reason: 'unexpected_error',
+  });
+
+  expect(captureException.mock.calls[0]?.[1]).toMatchObject({
+    properties: {
+      $exception_fingerprint:
+        'global:type_error:uncaught_exception:unexpected_error',
+    },
+  });
 });

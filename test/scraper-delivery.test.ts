@@ -706,12 +706,7 @@ test('successful chunks count acknowledged sends and correlate all stages across
       fixture.events
         .filter((event) => event.properties['run_id'] === run['run_id'])
         .map((event) => event.event),
-    ).toStrictEqual([
-      'scrape_started',
-      'source_scraped',
-      'notification_sent',
-      'scrape_run',
-    ]);
+    ).toStrictEqual(['notification_sent', 'scrape_run']);
   }
   for (const event of fixture.events) {
     expect(event.distinctId).toBe('services-scraper');
