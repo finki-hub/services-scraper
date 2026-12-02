@@ -9,7 +9,8 @@ const SERVICE_NAME = 'services-scraper';
 const EVENT_OPTIONS: EventOptions = { process_person_profile: false };
 
 const POSTHOG_KEY = process.env['POSTHOG_KEY'] ?? '';
-const POSTHOG_HOST = process.env['POSTHOG_HOST'] ?? 'https://eu.i.posthog.com';
+// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- An empty host must also fall back.
+const POSTHOG_HOST = process.env['POSTHOG_HOST'] || 'https://eu.i.posthog.com';
 const revision = process.env['APP_REVISION'] ?? '';
 const revisionPattern = /^[0-9a-f]{40}$/u;
 const APP_REVISION =
@@ -37,8 +38,8 @@ const client =
     : new PostHog(POSTHOG_KEY, {
         disableGeoip: true,
         enableExceptionAutocapture: false,
-        flushAt: 1,
-        flushInterval: 0,
+        flushAt: 20,
+        flushInterval: 10_000,
         host: POSTHOG_HOST,
       });
 
@@ -85,35 +86,6 @@ export type ScrapeRunEvent = DeliveryCounts & {
 
 export type ScrapeRunStatus = 'error' | 'success';
 
-export type ScrapeStartedEvent = {
-  runId: string;
-  source: string;
-};
-
-export type SourceScrapedEvent = {
-  durationMs: number;
-  recordsAdded: null | number;
-  recordsTotal: null | number;
-  runId: string;
-  source: string;
-  success: boolean;
-};
-
-export const captureScrapeStarted = (event: ScrapeStartedEvent): void => {
-  try {
-    client?.capture({
-      distinctId: SERVICE_NAME,
-      event: 'scrape_started',
-      options: EVENT_OPTIONS,
-      properties: withAppRevision({
-        run_id: event.runId,
-        service: SERVICE_NAME,
-        source: event.source,
-      }),
-    });
-  } catch {}
-};
-
 export const captureNotificationSent = (event: NotificationSentEvent): void => {
   try {
     client?.capture({
@@ -130,25 +102,6 @@ export const captureNotificationSent = (event: NotificationSentEvent): void => {
         run_id: event.runId,
         service: SERVICE_NAME,
         skipped: event.skipped,
-        source: event.source,
-        success: event.success,
-      }),
-    });
-  } catch {}
-};
-
-export const captureSourceScraped = (event: SourceScrapedEvent): void => {
-  try {
-    client?.capture({
-      distinctId: SERVICE_NAME,
-      event: 'source_scraped',
-      options: EVENT_OPTIONS,
-      properties: withAppRevision({
-        duration_ms: event.durationMs,
-        records_added: event.recordsAdded,
-        records_total: event.recordsTotal,
-        run_id: event.runId,
-        service: SERVICE_NAME,
         source: event.source,
         success: event.success,
       }),
@@ -203,6 +156,11 @@ export const captureException = (
       distinctId: SERVICE_NAME,
       options: EVENT_OPTIONS,
       properties: withAppRevision({
+        $exception_fingerprint: [
+          properties.source ?? category,
+          properties.phase,
+          properties.reason,
+        ].join(':'),
         category,
         phase: properties.phase,
         reason: properties.reason,

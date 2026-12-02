@@ -14,8 +14,6 @@ import {
   captureException,
   captureNotificationSent,
   captureScrapeRun,
-  captureScrapeStarted,
-  captureSourceScraped,
   type ScrapeRunEvent,
 } from './utils/analytics.js';
 import { createMentionComponent } from './utils/components.js';
@@ -121,7 +119,6 @@ export class Scraper {
         status: 'success',
       };
       this.logger.info(`[${this.scraperName}] ${LOG_MESSAGES.searching}`);
-      captureScrapeStarted({ runId: run.runId, source: this.scraperName });
 
       try {
         if (this.pendingDelivery === undefined) {
@@ -308,39 +305,14 @@ export class Scraper {
     this.captureDeliveryOutcome(run, true);
   }
 
-  private async fetchStrategyResult(
-    run: ScrapeRunEvent,
-    maxPosts: number,
-  ): Promise<StrategyResult> {
-    const scrapeStart = performance.now();
-    try {
-      const result = await this.strategy.getChanges({
-        accentColor: this.scraperConfig.accentColor,
-        cookie: this.cookie,
-        link: this.scraperConfig.link,
-        maxPosts,
-        scraperId: this.scraperName,
-      });
-      captureSourceScraped({
-        durationMs: Math.round(performance.now() - scrapeStart),
-        recordsAdded: result.posts.length,
-        recordsTotal: result.itemsFound ?? result.posts.length,
-        runId: run.runId,
-        source: this.scraperName,
-        success: true,
-      });
-      return result;
-    } catch (error) {
-      captureSourceScraped({
-        durationMs: Math.round(performance.now() - scrapeStart),
-        recordsAdded: null,
-        recordsTotal: null,
-        runId: run.runId,
-        source: this.scraperName,
-        success: false,
-      });
-      throw error;
-    }
+  private async fetchStrategyResult(maxPosts: number): Promise<StrategyResult> {
+    return this.strategy.getChanges({
+      accentColor: this.scraperConfig.accentColor,
+      cookie: this.cookie,
+      link: this.scraperConfig.link,
+      maxPosts,
+      scraperId: this.scraperName,
+    });
   }
 
   private async getAndSendPosts(run: ScrapeRunEvent): Promise<void> {
@@ -356,7 +328,7 @@ export class Scraper {
       }
 
       run.phase = 'fetch';
-      const strategyResult = await this.fetchStrategyResult(run, maxPosts);
+      const strategyResult = await this.fetchStrategyResult(maxPosts);
       this.setFetchedRunCounts(run, strategyResult);
       if (strategyResult.posts.length === 0) {
         this.commitEmptyResult(run, strategyResult.commit);
