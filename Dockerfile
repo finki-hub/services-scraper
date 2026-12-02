@@ -18,4 +18,5 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
 
+# Run node directly (same as the `start` script) so SIGTERM reaches the app and analytics flush on stop.
 ENTRYPOINT [ "node", "dist/index.js" ]

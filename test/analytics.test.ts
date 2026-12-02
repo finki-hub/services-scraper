@@ -170,7 +170,7 @@ test.each([
         distinctId: service,
         options: { process_person_profile: false },
         properties: {
-          $exception_fingerprint: 'announcements:fetch:fetch_error',
+          $exception_fingerprint: 'announcements:error:fetch:fetch_error',
           category: 'error',
           phase: 'fetch',
           reason: 'fetch_error',
@@ -209,7 +209,7 @@ test.each(['f'.repeat(40), undefined])(
         distinctId: service,
         options: { process_person_profile: false },
         properties: {
-          $exception_fingerprint: 'announcements:fetch:fetch_error',
+          $exception_fingerprint: 'announcements:error:fetch:fetch_error',
           app_revision: revision,
           category: 'error',
           phase: 'fetch',
@@ -300,7 +300,7 @@ test('empty host falls back to the EU ingest host', async () => {
   );
 });
 
-test('exception fingerprint uses the category without a source', async () => {
+test('exception fingerprint falls back to global without a source', async () => {
   const analytics = await import('../src/utils/analytics.js');
   analytics.captureException(new TypeError('synthetic'), {
     phase: 'uncaught_exception',
@@ -309,7 +309,8 @@ test('exception fingerprint uses the category without a source', async () => {
 
   expect(captureException.mock.calls[0]?.[1]).toMatchObject({
     properties: {
-      $exception_fingerprint: 'type_error:uncaught_exception:unexpected_error',
+      $exception_fingerprint:
+        'global:type_error:uncaught_exception:unexpected_error',
     },
   });
 });

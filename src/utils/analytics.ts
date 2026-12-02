@@ -157,7 +157,8 @@ export const captureException = (
       options: EVENT_OPTIONS,
       properties: withAppRevision({
         $exception_fingerprint: [
-          properties.source ?? category,
+          properties.source ?? 'global',
+          category,
           properties.phase,
           properties.reason,
         ].join(':'),
