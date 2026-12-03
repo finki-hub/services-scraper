@@ -51,7 +51,7 @@ Start from [`config/config.sample.json`](./config/config.sample.json). `config/c
 
 ## Analytics
 
-PostHog analytics are optional and disabled when `POSTHOG_KEY` is empty. Events are metadata-only and contain no scraped content: `scrape_run`, `notification_sent`, and exception capture. Exception messages and stack traces are not sent. Event properties are defined in [`src/utils/analytics.ts`](./src/utils/analytics.ts).
+PostHog analytics are optional and disabled when `POSTHOG_KEY` is empty. Events are metadata-only and contain no scraped content: `scrape_run` (sent for every run except plain empty successes), an hourly `scrape_summary` per source (run counts and durations, also flushed on shutdown), `notification_sent`, and exception capture. Exception messages and stack traces are not sent. Event properties are defined in [`src/utils/analytics.ts`](./src/utils/analytics.ts).
 
 | Variable       | Default                    | Description                          |
 | -------------- | -------------------------- | ------------------------------------ |

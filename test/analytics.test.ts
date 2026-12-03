@@ -62,6 +62,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.doUnmock('posthog-node');
   vi.doUnmock('../src/utils/logger.js');
@@ -240,6 +241,144 @@ test.each(['f'.repeat(40), undefined])(
   },
 );
 
+const scrapeRun = (
+  overrides: Partial<Analytics.ScrapeRunEvent> = {},
+): Analytics.ScrapeRunEvent => ({
+  attempted: 0,
+  confirmedSent: 0,
+  failedAttempted: 0,
+  itemsFound: 3,
+  itemsNew: 0,
+  ms: 100,
+  notAttempted: 0,
+  outcome: 'empty',
+  phase: 'commit',
+  reason: 'empty',
+  runId,
+  skipped: 0,
+  source: 'announcements',
+  status: 'success',
+  ...overrides,
+});
+const capturedEvents = (name: string): unknown[] =>
+  capture.mock.calls
+    .map(([event]) => event as { event: string; properties: unknown })
+    .filter((event) => event.event === name)
+    .map((event) => event.properties);
+
+test('plain empty runs are aggregated into an hourly scrape_summary per source', async () => {
+  vi.useFakeTimers();
+  const analytics = await import('../src/utils/analytics.js');
+  for (const [ms, itemsFound] of [
+    [100, 3],
+    [200, 7],
+    [300, 5],
+    [400, 7],
+  ] as const) {
+    analytics.captureScrapeRun(scrapeRun({ itemsFound, ms }));
+  }
+  analytics.captureScrapeRun(
+    scrapeRun({
+      itemsFound: null,
+      ms: 5_000,
+      outcome: 'failed',
+      phase: 'fetch',
+      reason: 'fetch_error',
+      status: 'error',
+    }),
+  );
+  analytics.captureScrapeRun(scrapeRun({ ms: 50, source: 'events' }));
+
+  expect(capturedEvents('scrape_run')).toStrictEqual([
+    expect.objectContaining({ ms: 5_000, outcome: 'failed', status: 'error' }),
+  ]);
+  expect(capturedEvents('scrape_summary')).toStrictEqual([]);
+
+  vi.advanceTimersByTime(60 * 60_000 - 1);
+
+  expect(capturedEvents('scrape_summary')).toStrictEqual([]);
+
+  vi.advanceTimersByTime(1);
+
+  expect(capturedEvents('scrape_summary')).toStrictEqual([
+    {
+      app_revision: revision,
+      empty_runs: 4,
+      items_found_max: 7,
+      ms_max: 5_000,
+      ms_p50: 300,
+      ms_p95: 5_000,
+      service,
+      source: 'announcements',
+      total_runs: 5,
+      window_minutes: 60,
+    },
+    {
+      app_revision: revision,
+      empty_runs: 1,
+      items_found_max: 3,
+      ms_max: 50,
+      ms_p50: 50,
+      ms_p95: 50,
+      service,
+      source: 'events',
+      total_runs: 1,
+      window_minutes: 60,
+    },
+  ]);
+  expect(capture.mock.calls.at(-1)?.[0]).toMatchObject({
+    distinctId: service,
+    options: { process_person_profile: false },
+  });
+
+  capture.mockClear();
+  vi.advanceTimersByTime(60 * 60_000);
+
+  expect(capture).not.toHaveBeenCalled();
+});
+
+test('shutdown flushes pending summaries and stops the hourly timer', async () => {
+  vi.useFakeTimers();
+  shutdown.mockResolvedValue(undefined);
+  const analytics = await import('../src/utils/analytics.js');
+  analytics.captureScrapeRun(scrapeRun({ itemsFound: null, ms: 40 }));
+  vi.advanceTimersByTime(15 * 60_000);
+
+  await analytics.shutdownAnalytics();
+
+  expect(capturedEvents('scrape_summary')).toStrictEqual([
+    expect.objectContaining({
+      empty_runs: 1,
+      items_found_max: null,
+      ms_p50: 40,
+      source: 'announcements',
+      total_runs: 1,
+      window_minutes: 15,
+    }),
+  ]);
+  expect(shutdown).toHaveBeenCalledOnce();
+  expect(capture.mock.invocationCallOrder[0]).toBeLessThan(
+    shutdown.mock.invocationCallOrder[0] ?? 0,
+  );
+
+  capture.mockClear();
+  vi.advanceTimersByTime(2 * 60 * 60_000);
+
+  expect(capture).not.toHaveBeenCalled();
+});
+
+test('summary sources are capped', async () => {
+  vi.useFakeTimers();
+  const analytics = await import('../src/utils/analytics.js');
+  for (let index = 0; index < 150; index += 1) {
+    analytics.captureScrapeRun(scrapeRun({ source: `source-${index}` }));
+  }
+  vi.advanceTimersByTime(60 * 60_000);
+
+  expect(capturedEvents('scrape_summary')).toHaveLength(100);
+  expect(capturedEvents('scrape_run')).toStrictEqual([]);
+});
+
 test('missing key disables all captures and shutdown', async () => {
   vi.stubEnv('POSTHOG_KEY', undefined);
   const analytics = await import('../src/utils/analytics.js');
@@ -277,7 +416,8 @@ test('SDK capture and shutdown failures remain fail-open', async () => {
     analytics.captureException(error, exceptionProperties);
   }).not.toThrow();
   await expect(analytics.shutdownAnalytics()).resolves.toBeUndefined();
-  expect(capture).toHaveBeenCalledTimes(2);
+  // notification_sent, scrape_run and the scrape_summary flushed on shutdown.
+  expect(capture).toHaveBeenCalledTimes(3);
   expect(captureException).toHaveBeenCalledOnce();
   expect(loggerError).toHaveBeenCalledExactlyOnceWith(
     'Failed to flush PostHog analytics',
