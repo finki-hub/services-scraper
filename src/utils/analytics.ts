@@ -137,7 +137,12 @@ export const captureScrapeRun = (event: ScrapeRunEvent): void => {
 };
 
 const ERROR_NAME_PATTERN = /^[$A-Z_a-z][\w$]{0,63}$/u;
-const STACK_FRAME_PATTERN = /^\s+at /u;
+// A V8 frame: `at fn (file:line:col)`, `at file:line:col`, or a frame without a
+// position such as `at Array.map (<anonymous>)`.
+const CALL_FRAME_PATTERN = /^\s+at .+ \((?:.+:\d+:\d+|<anonymous>|native)\)$/u;
+const LOCATION_FRAME_PATTERN = /^\s+at .+:\d+:\d+$/u;
+const isStackFrame = (line: string): boolean =>
+  CALL_FRAME_PATTERN.test(line) || LOCATION_FRAME_PATTERN.test(line);
 
 const safeErrorName = (error: Error): string => {
   const { name } = error;
@@ -148,16 +153,25 @@ const safeErrorName = (error: Error): string => {
 };
 
 // Returns the stack frame lines below the `Name: message` header, or an empty
-// list unless every remaining line is a V8 frame, so message text never leaks.
+// list unless the header matches the current message exactly and every
+// remaining line is a V8 frame, so message text never leaks (also when the
+// message was changed after the stack was built).
 const stackFrames = (error: Error): string[] => {
   const { message, stack } = error;
   if (typeof stack !== 'string' || typeof message !== 'string') {
     return [];
   }
 
-  const frames = stack.split('\n').slice(message.split('\n').length);
+  const lines = stack.split('\n');
+  const headerLength = message.split('\n').length;
+  const header = lines.slice(0, headerLength).join('\n');
+  if (message !== '' && !header.endsWith(`: ${message}`)) {
+    return [];
+  }
 
-  return frames.every((line) => STACK_FRAME_PATTERN.test(line)) ? frames : [];
+  const frames = lines.slice(headerLength);
+
+  return frames.every((line) => isStackFrame(line)) ? frames : [];
 };
 
 // Keeps the error class and stack frames (file, function, line) but replaces

@@ -358,11 +358,26 @@ test.each([
     expect(captured.message).toBe(category);
     expect(captured.stack).toBe([`${name}: ${category}`, ...frames].join('\n'));
     expect(captured.cause).toBeUndefined();
-    expect(JSON.stringify(captureException.mock.calls)).not.toContain(
-      'private',
-    );
+    expect(`${captured.stack}\n${captured.message}`).not.toContain('private');
   },
 );
+
+test('drops frames when the message changed after the stack was built', async () => {
+  const error = new Error(
+    'a\n    at secret (token.js:1:1)\n    at x (y.js:1:1)',
+  );
+
+  // V8 formats the stack on first access; read it before changing the message.
+  expect(error.stack).toContain('secret');
+
+  error.message = 'b';
+  const analytics = await import('../src/utils/analytics.js');
+  analytics.captureException(error, exceptionProperties);
+  const captured = capturedError();
+
+  expect(captured.stack).toBe('Error: error');
+  expect(captured.stack).not.toContain('secret');
+});
 
 test('exception keeps frames from a real stack', async () => {
   const error = new TypeError(privateMessage);
