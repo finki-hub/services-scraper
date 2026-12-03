@@ -109,9 +109,117 @@ export const captureNotificationSent = (event: NotificationSentEvent): void => {
   } catch {}
 };
 
+const SUMMARY_WINDOW_MS = 60 * 60_000;
+const MAX_SUMMARY_SOURCES = 100;
+const MAX_SUMMARY_SAMPLES = 1_000;
+
+type RunSummary = {
+  durations: number[];
+  emptyRuns: number;
+  itemsFoundMax: null | number;
+  msMax: number;
+  totalRuns: number;
+};
+
+const summaries = new Map<string, RunSummary>();
+const summaryWindow: {
+  closed: boolean;
+  start: number;
+  timer: ReturnType<typeof setInterval> | undefined;
+} = { closed: false, start: 0, timer: undefined };
+
+// Nearest-rank percentile over the sorted samples of one window.
+const percentile = (sorted: number[], fraction: number): number =>
+  sorted[Math.max(0, Math.ceil(fraction * sorted.length) - 1)] ?? 0;
+
+const flushScrapeSummaries = (): void => {
+  const now = Date.now();
+  const windowMinutes = Math.max(
+    1,
+    Math.round((now - summaryWindow.start) / 60_000),
+  );
+  summaryWindow.start = now;
+
+  for (const [source, summary] of summaries) {
+    const sorted = summary.durations.toSorted((a, b) => a - b);
+    try {
+      client?.capture({
+        distinctId: SERVICE_NAME,
+        event: 'scrape_summary',
+        options: EVENT_OPTIONS,
+        properties: withAppRevision({
+          empty_runs: summary.emptyRuns,
+          items_found_max: summary.itemsFoundMax,
+          ms_max: summary.msMax,
+          ms_p50: percentile(sorted, 0.5),
+          ms_p95: percentile(sorted, 0.95),
+          service: SERVICE_NAME,
+          source,
+          total_runs: summary.totalRuns,
+          window_minutes: windowMinutes,
+        }),
+      });
+    } catch {}
+  }
+
+  summaries.clear();
+};
+
+// Returns false when the run could not be summarized (after shutdown, or past
+// the source cap), so the caller sends it as its own event instead.
+const recordScrapeRun = (event: ScrapeRunEvent, empty: boolean): boolean => {
+  if (summaryWindow.closed) return false;
+
+  if (summaryWindow.timer === undefined) {
+    summaryWindow.start = Date.now();
+    summaryWindow.timer = setInterval(flushScrapeSummaries, SUMMARY_WINDOW_MS);
+    summaryWindow.timer.unref();
+  }
+
+  let summary = summaries.get(event.source);
+  if (summary === undefined) {
+    if (summaries.size >= MAX_SUMMARY_SOURCES) return false;
+    summary = {
+      durations: [],
+      emptyRuns: 0,
+      itemsFoundMax: null,
+      msMax: 0,
+      totalRuns: 0,
+    };
+    summaries.set(event.source, summary);
+  }
+
+  summary.totalRuns += 1;
+  if (empty) summary.emptyRuns += 1;
+  if (summary.durations.length < MAX_SUMMARY_SAMPLES) {
+    summary.durations.push(event.ms);
+  }
+  summary.msMax = Math.max(summary.msMax, event.ms);
+  if (event.itemsFound !== null) {
+    summary.itemsFoundMax = Math.max(
+      summary.itemsFoundMax ?? 0,
+      event.itemsFound,
+    );
+  }
+
+  return true;
+};
+
+// Plain empty successes only feed the hourly `scrape_summary`; every other
+// run is also sent as its own `scrape_run`.
 export const captureScrapeRun = (event: ScrapeRunEvent): void => {
+  if (client === undefined) return;
+
+  const empty = event.outcome === 'empty' && event.status === 'success';
+  let summarized = false;
   try {
-    client?.capture({
+    summarized = recordScrapeRun(event, empty);
+  } catch {}
+
+  if (empty && summarized) return;
+
+  try {
+    client.capture({
       distinctId: SERVICE_NAME,
       event: 'scrape_run',
       options: EVENT_OPTIONS,
@@ -237,6 +345,11 @@ export const shutdownAnalytics = async (): Promise<void> => {
   if (client === undefined) {
     return;
   }
+
+  clearInterval(summaryWindow.timer);
+  summaryWindow.timer = undefined;
+  summaryWindow.closed = true;
+  flushScrapeSummaries();
 
   try {
     await Promise.race([client.shutdown(), setTimeout(SHUTDOWN_TIMEOUT_MS)]);

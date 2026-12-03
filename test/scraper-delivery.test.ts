@@ -654,31 +654,51 @@ test('resets backoff and notifies once after recovery', async () => {
   fixture.assertSafe();
 });
 
-test.each([
-  { count: 10, outcome: 'disabled', remaining: 10, sendPosts: false },
-  { count: 0, outcome: 'empty', remaining: 0, sendPosts: true },
-])(
-  'commits intentional $outcome without fabricated sends',
-  async ({ count, outcome, remaining, sendPosts }) => {
-    const fixture = await setupRun({ count, sendPosts, webhook: false });
-    await fixture.run();
+test('commits intentional disabled without fabricated sends', async () => {
+  const fixture = await setupRun({ sendPosts: false, webhook: false });
+  await fixture.run();
 
-    expect(fixture.commit).toHaveBeenCalledOnce();
-    expect(fixture.send).not.toHaveBeenCalled();
-    expect(fixture.notification()).toStrictEqual([]);
-    expect(fixture.terminal()).toStrictEqual([
-      expect.objectContaining({
-        attempted: 0,
-        confirmed_sent: 0,
-        not_attempted: remaining,
-        outcome,
-        reason: outcome,
-        status: 'success',
-      }),
-    ]);
-    expect(fixture.sleep).toHaveBeenCalledWith(123);
-  },
-);
+  expect(fixture.commit).toHaveBeenCalledOnce();
+  expect(fixture.send).not.toHaveBeenCalled();
+  expect(fixture.notification()).toStrictEqual([]);
+  expect(fixture.terminal()).toStrictEqual([
+    expect.objectContaining({
+      attempted: 0,
+      confirmed_sent: 0,
+      not_attempted: 10,
+      outcome: 'disabled',
+      reason: 'disabled',
+      status: 'success',
+    }),
+  ]);
+  expect(fixture.sleep).toHaveBeenCalledWith(123);
+});
+
+test('commits empty runs and summarizes them instead of sending scrape_run', async () => {
+  const fixture = await setupRun({ count: 0, webhook: false });
+  fixture.sleep.mockResolvedValueOnce(undefined);
+  await fixture.run();
+
+  expect(fixture.commit).toHaveBeenCalledTimes(2);
+  expect(fixture.send).not.toHaveBeenCalled();
+  expect(fixture.sleep).toHaveBeenCalledWith(123);
+  expect(fixture.events).toStrictEqual([]);
+
+  const { shutdownAnalytics } = await import('../src/utils/analytics.js');
+  await shutdownAnalytics();
+
+  expect(fixture.events.map((event) => event.event)).toStrictEqual([
+    'scrape_summary',
+  ]);
+  expect(fixture.events[0]?.properties).toMatchObject({
+    empty_runs: 2,
+    items_found_max: 50,
+    source: 'delivery',
+    total_runs: 2,
+  });
+
+  fixture.assertSafe();
+});
 
 test('successful chunks count acknowledged sends and correlate all stages across distinct loops', async () => {
   const fixture = await setupRun();
@@ -890,8 +910,8 @@ test('cookie validation failure includes validation time and emits one correlate
   fixture.sleep.mockResolvedValueOnce(undefined);
   await fixture.run();
 
-  expect(fixture.terminal()).toHaveLength(2);
-  expect(fixture.terminal()[1]).toMatchObject({
+  expect(fixture.terminal()).toHaveLength(1);
+  expect(fixture.terminal()[0]).toMatchObject({
     items_found: null,
     ms: 10,
     phase: 'cookie_validation',
@@ -902,7 +922,7 @@ test('cookie validation failure includes validation time and emits one correlate
   expect(fixture.exceptions.mock.calls[0]?.[1]).toMatchObject({
     properties: {
       phase: 'cookie_validation',
-      run_id: fixture.terminal()[1]?.['run_id'],
+      run_id: fixture.terminal()[0]?.['run_id'],
     },
   });
   expect(fixture.sleep.mock.calls).toStrictEqual([[123], [456]]);
