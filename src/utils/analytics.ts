@@ -3,7 +3,7 @@ import { setTimeout } from 'node:timers/promises';
 import { type EventOptions, PostHog } from 'posthog-node';
 
 import { logger } from './logger.js';
-import { errorCategory } from './safe-error.js';
+import { type ErrorCategory, errorCategory } from './safe-error.js';
 
 const SERVICE_NAME = 'services-scraper';
 const EVENT_OPTIONS: EventOptions = { process_person_profile: false };
@@ -136,6 +136,69 @@ export const captureScrapeRun = (event: ScrapeRunEvent): void => {
   } catch {}
 };
 
+const ERROR_NAME_PATTERN = /^[$A-Z_a-z][\w$]{0,63}$/u;
+// A V8 frame: `at fn (file:line:col)`, `at file:line:col`, or a frame without a
+// position such as `at Array.map (<anonymous>)`.
+const CALL_FRAME_PATTERN = /^\s+at .+ \((?:.+:\d+:\d+|<anonymous>|native)\)$/u;
+const LOCATION_FRAME_PATTERN = /^\s+at .+:\d+:\d+$/u;
+const isStackFrame = (line: string): boolean =>
+  CALL_FRAME_PATTERN.test(line) || LOCATION_FRAME_PATTERN.test(line);
+
+const safeErrorName = (error: Error): string => {
+  const { name } = error;
+
+  return typeof name === 'string' && ERROR_NAME_PATTERN.test(name)
+    ? name
+    : 'Error';
+};
+
+// Returns the stack frame lines below the `Name: message` header, or an empty
+// list unless the header matches the current message exactly and every
+// remaining line is a V8 frame, so message text never leaks (also when the
+// message was changed after the stack was built).
+const stackFrames = (error: Error): string[] => {
+  const { message, stack } = error;
+  if (typeof stack !== 'string' || typeof message !== 'string') {
+    return [];
+  }
+
+  const lines = stack.split('\n');
+  const headerLength = message.split('\n').length;
+  const header = lines.slice(0, headerLength).join('\n');
+  if (message !== '' && !header.endsWith(`: ${message}`)) {
+    return [];
+  }
+
+  const frames = lines.slice(headerLength);
+
+  return frames.every((line) => isStackFrame(line)) ? frames : [];
+};
+
+// Keeps the error class and stack frames (file, function, line) but replaces
+// the message with the category. A header is always present so the SDK never
+// synthesizes a capture-site stack for a missing or empty stack.
+const redactError = (error: unknown, category: ErrorCategory): Error => {
+  let name = 'Error';
+  let frames: string[] = [];
+  if (category !== 'unknown') {
+    try {
+      name = safeErrorName(error as Error);
+      frames = stackFrames(error as Error);
+    } catch {
+      name = 'Error';
+      frames = [];
+    }
+  }
+
+  const safeError = new Error(category);
+  // eslint-disable-next-line unicorn/no-error-property-assignment -- Report the original class name.
+  safeError.name = name;
+  // eslint-disable-next-line unicorn/no-error-property-assignment -- Replace the message header but keep the frames.
+  safeError.stack = [`${name}: ${category}`, ...frames].join('\n');
+
+  return safeError;
+};
+
 export const captureException = (
   error: unknown,
   properties: {
@@ -147,12 +210,7 @@ export const captureException = (
 ): void => {
   try {
     const category = errorCategory(error);
-    const safeError = new Error(category);
-    // A header without frames prevents the SDK from synthesizing a capture-site
-    // stack (and enriching it with source context) for a missing or empty stack.
-    // eslint-disable-next-line unicorn/no-error-property-assignment -- Intentionally replace all frames with a categorical header.
-    safeError.stack = `Error: ${category}`;
-    client?.captureException(safeError, {
+    client?.captureException(redactError(error, category), {
       distinctId: SERVICE_NAME,
       options: EVENT_OPTIONS,
       properties: withAppRevision({
