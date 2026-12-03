@@ -376,7 +376,34 @@ test('summary sources are capped', async () => {
   vi.advanceTimersByTime(60 * 60_000);
 
   expect(capturedEvents('scrape_summary')).toHaveLength(100);
-  expect(capturedEvents('scrape_run')).toStrictEqual([]);
+  expect(capturedEvents('scrape_run')).toHaveLength(50);
+});
+
+test('runs after shutdown are sent as scrape_run', async () => {
+  vi.useFakeTimers();
+  shutdown.mockResolvedValue(undefined);
+  const analytics = await import('../src/utils/analytics.js');
+  await analytics.shutdownAnalytics();
+  analytics.captureScrapeRun(scrapeRun({ ms: 25 }));
+  vi.advanceTimersByTime(2 * 60 * 60_000);
+
+  expect(capturedEvents('scrape_summary')).toStrictEqual([]);
+  expect(capturedEvents('scrape_run')).toStrictEqual([
+    expect.objectContaining({ ms: 25, outcome: 'empty' }),
+  ]);
+});
+
+test('a short shutdown window reports at least one minute', async () => {
+  vi.useFakeTimers();
+  shutdown.mockResolvedValue(undefined);
+  const analytics = await import('../src/utils/analytics.js');
+  analytics.captureScrapeRun(scrapeRun({ ms: 10 }));
+  vi.advanceTimersByTime(20_000);
+  await analytics.shutdownAnalytics();
+
+  expect(capturedEvents('scrape_summary')).toStrictEqual([
+    expect.objectContaining({ window_minutes: 1 }),
+  ]);
 });
 
 test('missing key disables all captures and shutdown', async () => {

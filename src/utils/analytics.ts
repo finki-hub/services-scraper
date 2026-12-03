@@ -123,9 +123,10 @@ type RunSummary = {
 
 const summaries = new Map<string, RunSummary>();
 const summaryWindow: {
+  closed: boolean;
   start: number;
   timer: ReturnType<typeof setInterval> | undefined;
-} = { start: 0, timer: undefined };
+} = { closed: false, start: 0, timer: undefined };
 
 // Nearest-rank percentile over the sorted samples of one window.
 const percentile = (sorted: number[], fraction: number): number =>
@@ -133,7 +134,10 @@ const percentile = (sorted: number[], fraction: number): number =>
 
 const flushScrapeSummaries = (): void => {
   const now = Date.now();
-  const windowMinutes = Math.round((now - summaryWindow.start) / 60_000);
+  const windowMinutes = Math.max(
+    1,
+    Math.round((now - summaryWindow.start) / 60_000),
+  );
   summaryWindow.start = now;
 
   for (const [source, summary] of summaries) {
@@ -161,7 +165,11 @@ const flushScrapeSummaries = (): void => {
   summaries.clear();
 };
 
-const recordScrapeRun = (event: ScrapeRunEvent, empty: boolean): void => {
+// Returns false when the run could not be summarized (after shutdown, or past
+// the source cap), so the caller sends it as its own event instead.
+const recordScrapeRun = (event: ScrapeRunEvent, empty: boolean): boolean => {
+  if (summaryWindow.closed) return false;
+
   if (summaryWindow.timer === undefined) {
     summaryWindow.start = Date.now();
     summaryWindow.timer = setInterval(flushScrapeSummaries, SUMMARY_WINDOW_MS);
@@ -170,7 +178,7 @@ const recordScrapeRun = (event: ScrapeRunEvent, empty: boolean): void => {
 
   let summary = summaries.get(event.source);
   if (summary === undefined) {
-    if (summaries.size >= MAX_SUMMARY_SOURCES) return;
+    if (summaries.size >= MAX_SUMMARY_SOURCES) return false;
     summary = {
       durations: [],
       emptyRuns: 0,
@@ -193,6 +201,8 @@ const recordScrapeRun = (event: ScrapeRunEvent, empty: boolean): void => {
       event.itemsFound,
     );
   }
+
+  return true;
 };
 
 // Plain empty successes only feed the hourly `scrape_summary`; every other
@@ -201,11 +211,12 @@ export const captureScrapeRun = (event: ScrapeRunEvent): void => {
   if (client === undefined) return;
 
   const empty = event.outcome === 'empty' && event.status === 'success';
+  let summarized = false;
   try {
-    recordScrapeRun(event, empty);
+    summarized = recordScrapeRun(event, empty);
   } catch {}
 
-  if (empty) return;
+  if (empty && summarized) return;
 
   try {
     client.capture({
@@ -337,6 +348,7 @@ export const shutdownAnalytics = async (): Promise<void> => {
 
   clearInterval(summaryWindow.timer);
   summaryWindow.timer = undefined;
+  summaryWindow.closed = true;
   flushScrapeSummaries();
 
   try {
