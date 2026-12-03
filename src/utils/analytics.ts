@@ -3,7 +3,7 @@ import { setTimeout } from 'node:timers/promises';
 import { type EventOptions, PostHog } from 'posthog-node';
 
 import { logger } from './logger.js';
-import { errorCategory } from './safe-error.js';
+import { type ErrorCategory, errorCategory } from './safe-error.js';
 
 const SERVICE_NAME = 'services-scraper';
 const EVENT_OPTIONS: EventOptions = { process_person_profile: false };
@@ -136,6 +136,55 @@ export const captureScrapeRun = (event: ScrapeRunEvent): void => {
   } catch {}
 };
 
+const ERROR_NAME_PATTERN = /^[$A-Z_a-z][\w$]{0,63}$/u;
+const STACK_FRAME_PATTERN = /^\s+at /u;
+
+const safeErrorName = (error: Error): string => {
+  const { name } = error;
+
+  return typeof name === 'string' && ERROR_NAME_PATTERN.test(name)
+    ? name
+    : 'Error';
+};
+
+// Returns the stack frame lines below the `Name: message` header, or an empty
+// list unless every remaining line is a V8 frame, so message text never leaks.
+const stackFrames = (error: Error): string[] => {
+  const { message, stack } = error;
+  if (typeof stack !== 'string' || typeof message !== 'string') {
+    return [];
+  }
+
+  const frames = stack.split('\n').slice(message.split('\n').length);
+
+  return frames.every((line) => STACK_FRAME_PATTERN.test(line)) ? frames : [];
+};
+
+// Keeps the error class and stack frames (file, function, line) but replaces
+// the message with the category. A header is always present so the SDK never
+// synthesizes a capture-site stack for a missing or empty stack.
+const redactError = (error: unknown, category: ErrorCategory): Error => {
+  let name = 'Error';
+  let frames: string[] = [];
+  if (category !== 'unknown') {
+    try {
+      name = safeErrorName(error as Error);
+      frames = stackFrames(error as Error);
+    } catch {
+      name = 'Error';
+      frames = [];
+    }
+  }
+
+  const safeError = new Error(category);
+  // eslint-disable-next-line unicorn/no-error-property-assignment -- Report the original class name.
+  safeError.name = name;
+  // eslint-disable-next-line unicorn/no-error-property-assignment -- Replace the message header but keep the frames.
+  safeError.stack = [`${name}: ${category}`, ...frames].join('\n');
+
+  return safeError;
+};
+
 export const captureException = (
   error: unknown,
   properties: {
@@ -147,12 +196,7 @@ export const captureException = (
 ): void => {
   try {
     const category = errorCategory(error);
-    const safeError = new Error(category);
-    // A header without frames prevents the SDK from synthesizing a capture-site
-    // stack (and enriching it with source context) for a missing or empty stack.
-    // eslint-disable-next-line unicorn/no-error-property-assignment -- Intentionally replace all frames with a categorical header.
-    safeError.stack = `Error: ${category}`;
-    client?.captureException(safeError, {
+    client?.captureException(redactError(error, category), {
       distinctId: SERVICE_NAME,
       options: EVENT_OPTIONS,
       properties: withAppRevision({

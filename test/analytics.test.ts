@@ -12,6 +12,13 @@ const exceptionProperties = {
   runId,
   source: 'announcements',
 } as const;
+const privateMessage = 'private message';
+const errorHeaderWithFrames = /^Error: error\n {4}at /u;
+const stackFrameLine = /^ {4}at /u;
+const frames = [
+  '    at scrape (/app/dist/scraper.js:42:7)',
+  '    at async run (/app/dist/index.js:7:3)',
+];
 const deliveryCounts = {
   attempted: 2,
   confirmedSent: 2,
@@ -183,7 +190,7 @@ test.each([
     expect(captureException.mock.calls[0]?.[0]).not.toBe(error);
     expect(captureException.mock.calls[0]?.[0]).toHaveProperty(
       'stack',
-      'Error: error',
+      expect.stringMatching(errorHeaderWithFrames),
     );
     expect(captureException.mock.calls[0]?.[0]).toHaveProperty(
       'message',
@@ -223,7 +230,7 @@ test.each(['f'.repeat(40), undefined])(
     expect(captureException.mock.calls[0]?.[0]).not.toBe(error);
     expect(captureException.mock.calls[0]?.[0]).toHaveProperty(
       'stack',
-      'Error: error',
+      expect.stringMatching(errorHeaderWithFrames),
     );
     expect(captureException.mock.calls[0]?.[0]).toHaveProperty(
       'message',
@@ -313,4 +320,118 @@ test('exception fingerprint falls back to global without a source', async () => 
         'global:type_error:uncaught_exception:unexpected_error',
     },
   });
+});
+
+const capturedError = (): Error => {
+  const [error] = captureException.mock.calls[0] ?? [];
+  if (!(error instanceof Error)) {
+    throw new TypeError('Expected a captured Error');
+  }
+
+  return error;
+};
+
+class FetchError extends Error {
+  public override name = 'FetchError';
+}
+
+test.each([
+  ['Error', new Error(privateMessage), 'error'],
+  ['TypeError', new TypeError(privateMessage), 'type_error'],
+  ['RangeError', new RangeError(privateMessage), 'range_error'],
+  ['FetchError', new FetchError(privateMessage), 'error'],
+  [
+    'FetchError',
+    new FetchError(`${privateMessage}\n    at fake (https://private.test:1:1)`),
+    'error',
+  ],
+] as const)(
+  'exception keeps %s class and frames without the message',
+  async (name, error, category) => {
+    error.stack = [`${error.name}: ${error.message}`, ...frames].join('\n');
+    const analytics = await import('../src/utils/analytics.js');
+    analytics.captureException(error, exceptionProperties);
+    const captured = capturedError();
+
+    expect(captured).not.toBe(error);
+    expect(captured.name).toBe(name);
+    expect(captured.message).toBe(category);
+    expect(captured.stack).toBe([`${name}: ${category}`, ...frames].join('\n'));
+    expect(captured.cause).toBeUndefined();
+    expect(JSON.stringify(captureException.mock.calls)).not.toContain(
+      'private',
+    );
+  },
+);
+
+test('exception keeps frames from a real stack', async () => {
+  const error = new TypeError(privateMessage);
+  const analytics = await import('../src/utils/analytics.js');
+  analytics.captureException(error, exceptionProperties);
+  const lines = capturedError().stack?.split('\n') ?? [];
+
+  expect(lines[0]).toBe('TypeError: type_error');
+  expect(lines.length).toBeGreaterThan(1);
+
+  for (const line of lines.slice(1)) {
+    expect(line).toMatch(stackFrameLine);
+  }
+
+  expect(capturedError().stack).not.toContain('private');
+});
+
+test.each([
+  ['a missing stack', undefined],
+  ['an empty stack', ''],
+  [
+    'a header with more lines than the message',
+    `Error: private\nmessage\n${frames[0]}`,
+  ],
+  [
+    'a non-frame line after the header',
+    `Error: ${privateMessage}\nprivate\n${frames[0]}`,
+  ],
+])('exception with %s drops all frames', async (_label, stack) => {
+  const error = new Error(privateMessage);
+  Object.defineProperty(error, 'stack', { value: stack });
+  const analytics = await import('../src/utils/analytics.js');
+  analytics.captureException(error, exceptionProperties);
+
+  expect(capturedError().stack).toBe('Error: error');
+});
+
+test.each([
+  ['an unsafe name', 'Fetch Error: private'],
+  ['a non-string name', 42],
+])('exception with %s reports a generic Error type', async (_label, name) => {
+  const error = new Error(privateMessage);
+  Object.defineProperty(error, 'name', { value: name });
+  const analytics = await import('../src/utils/analytics.js');
+  analytics.captureException(error, exceptionProperties);
+
+  expect(capturedError().name).toBe('Error');
+  expect(capturedError().stack).toMatch(errorHeaderWithFrames);
+});
+
+test('exception with a throwing stack getter is still captured', async () => {
+  const error = new Error(privateMessage);
+  Object.defineProperty(error, 'stack', {
+    get: () => {
+      throw new Error('hostile');
+    },
+  });
+  const analytics = await import('../src/utils/analytics.js');
+  analytics.captureException(error, exceptionProperties);
+
+  expect(capturedError().stack).toBe('Error: error');
+});
+
+test('non-Error exception keeps a categorical header without frames', async () => {
+  const analytics = await import('../src/utils/analytics.js');
+  analytics.captureException(privateMessage, exceptionProperties);
+  const captured = capturedError();
+
+  expect(captured.name).toBe('Error');
+  expect(captured.message).toBe('unknown');
+  expect(captured.stack).toBe('Error: unknown');
 });
