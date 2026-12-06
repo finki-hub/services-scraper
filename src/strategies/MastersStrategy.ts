@@ -9,10 +9,14 @@ import { truncateString } from '../utils/components.js';
 import { createThesisContainer } from '../utils/thesis.js';
 import { HtmlStrategy } from './base/HtmlStrategy.js';
 
-export class MastersStrategy extends HtmlStrategy {
-  public idsSelector = 'h5.p-2.mt-1';
+const normalize = (text: string) => text.replaceAll(/\s+/gu, ' ').trim();
 
-  public postsSelector = 'div.row.rounded';
+export class MastersStrategy extends HtmlStrategy {
+  // The title is the ID, as before the site's redesign, so the theses posted
+  // then are not posted again.
+  public idsSelector = '.card-header h2';
+
+  public postsSelector = 'article.thesis-card';
 
   public scraperService = Service.MASTERS;
 
@@ -21,11 +25,7 @@ export class MastersStrategy extends HtmlStrategy {
   }
 
   public getId($element: Cheerio<Element>): null | string {
-    const id = $element
-      .find(this.idsSelector)
-      .text()
-      .replaceAll(/\s+/gu, ' ')
-      .trim();
+    const id = normalize($element.find(this.idsSelector).text());
 
     return id === '' ? null : id;
   }
@@ -34,29 +34,29 @@ export class MastersStrategy extends HtmlStrategy {
     $element: Cheerio<Element>,
     accentColor?: number,
   ): PostData {
-    const title = truncateString(
-      $element.find('h5').text().replaceAll(/\s+/gu, ' ').trim() || '?',
+    const title = truncateString(this.getId($element) ?? '?');
+
+    // Each fact is a term (Студент, Ментор, ...) followed by its value.
+    const $terms = $element.find('dl.facts > dt');
+    const fact = (label: string) =>
+      $terms
+        .filter((position) => normalize($terms.eq(position).text()) === label)
+        .first()
+        .next('dd');
+    const factText = (label: string) => normalize(fact(label).text()) || '?';
+
+    const $student = fact('Студент').find('span');
+    const index = normalize($student.eq(0).text()) || '?';
+    const student = truncateString(
+      normalize($student.eq(1).text()) || '?',
+      100,
     );
 
-    const $rows = $element.find('table tbody tr');
-
-    const cellText = (row: number) =>
-      $rows.eq(row).find('td:nth-of-type(2)').text().trim() || '?';
-
-    const $studentCell = $rows.eq(0).find('td:nth-of-type(2)');
-
-    const index = $studentCell.find('span:nth-of-type(1)').text().trim() || '?';
-    const lastName =
-      $studentCell.find('span:nth-of-type(2)').text().trim() || '?';
-    const firstName =
-      $studentCell.find('span:nth-of-type(3)').text().trim() || '?';
-
-    const student = truncateString(`${lastName} ${firstName}`.trim(), 100);
-
-    const mentor = truncateString(cellText(1), 100);
-    const president = truncateString(cellText(2), 100);
-    const member = truncateString(cellText(3), 100);
-    const content = cellText(8);
+    const mentor = truncateString(factText('Ментор'), 100);
+    const president = truncateString(factText('Претседател'), 100);
+    const member = truncateString(factText('Член'), 100);
+    const content =
+      $element.find('.card-body > p').first().text().trim() || '?';
 
     const component = createThesisContainer({
       accentColor,

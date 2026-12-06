@@ -477,7 +477,7 @@ describe('DiplomasStrategy and MastersStrategy', () => {
     expect(strings).toContain('Mentor Name');
   });
 
-  it('parses master row data and falls back when content is missing', async () => {
+  it('parses a thesis card and falls back when content is missing', async () => {
     vi.doMock(configModulePath, () => ({
       getConfigProperty: () => {},
     }));
@@ -485,18 +485,18 @@ describe('DiplomasStrategy and MastersStrategy', () => {
     const { MastersStrategy } =
       await import('../src/strategies/MastersStrategy.js');
     const strategy = new MastersStrategy();
-    const rows = [
-      '<span>456/2021</span><span>Doe</span><span>John</span>',
-      'Mentor Name',
-      'President Name',
-      'Member Name',
+    const facts = [
+      ['Студент', '<span>456021</span> · <span>Doe John</span>'],
+      ['Ментор', 'Mentor Name'],
+      ['Претседател', 'President Name'],
+      ['Член', 'Member Name'],
+      ['Статус', '24. Done.'],
     ]
-      .map((value) => `<tr><td>Label</td><td>${value}</td></tr>`)
+      .map(([term, value]) => `<dt>${term}</dt><dd>${value}</dd>`)
       .join('');
-    const $element = loadElement(
-      `<div class="row rounded"><h5 class="p-2 mt-1"> Master \n Topic </h5><table><tbody>${rows}</tbody></table></div>`,
-      'div.row',
-    );
+    const card = (body: string) =>
+      `<article class="card thesis-card"><div class="card-header"><h2 class="h5"> Master \n Topic </h2></div><div class="card-body"><dl class="row facts">${facts}</dl>${body}</div></article>`;
+    const $element = loadElement(card(''), 'article');
     const post = strategy.getPostData($element);
     const json = post.component.toJSON() as APIContainerComponent;
     const strings = collectStrings(json).join('\n');
@@ -504,7 +504,7 @@ describe('DiplomasStrategy and MastersStrategy', () => {
     expect(post.id).toBe('Master Topic');
     expect(json.accent_color).toBeUndefined();
     expect(firstTextDisplayContent(json)).toBe(
-      '-# Магистерски труд\n**456/2021 - Doe John**',
+      '-# Магистерски труд\n**456021 - Doe John**',
     );
 
     const coloredPost = strategy.getPostData($element, 0x31_31_83);
@@ -515,5 +515,15 @@ describe('DiplomasStrategy and MastersStrategy', () => {
     expect(strings).toContain('Нема опис.');
     expect(strings).toContain('Претседател:');
     expect(strings).toContain('President Name');
+    expect(strings).toContain('Член:');
+    expect(strings).toContain('Member Name');
+
+    const described = strategy.getPostData(
+      loadElement(card('<p class="mb-3"> Thesis abstract </p>'), 'article'),
+    );
+
+    expect(collectStrings(described.component.toJSON())).toContain(
+      'Thesis abstract',
+    );
   });
 });

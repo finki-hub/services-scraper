@@ -46,7 +46,7 @@
     },
     "masters": {
       "strategy": "masters",
-      "link": "https://magisterski.finki.ukim.mk/list-MasterThesis",
+      "link": "https://magisterski.finki.ukim.mk/list-master-thesis",
       "accentColor": "#313183",
       "name": "Магистерски",
       "enabled": false

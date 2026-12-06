@@ -280,7 +280,7 @@ describe('createStrategy', () => {
     [Strategy.Events, 'collection', 'event'],
     [Strategy.Example, 'postsSelector', 'Selector for all data containers'],
     [Strategy.Jobs, 'collection', 'jobs-and-internships'],
-    [Strategy.Masters, 'postsSelector', 'div.row.rounded'],
+    [Strategy.Masters, 'postsSelector', 'article.thesis-card'],
     [
       Strategy.Partners,
       'postsSelector',
