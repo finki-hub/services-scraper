@@ -1,7 +1,10 @@
+import { USER_AGENT } from './constants.js';
+
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 /**
- * Fetch a resource with a bounded request-and-response-body lifetime.
+ * Fetch a resource with a bounded request-and-response-body lifetime, sending
+ * the scraper's User-Agent unless the request sets one.
  *
  * @param input - The resource to fetch.
  * @param init - Optional fetch options, including caller cancellation.
@@ -21,5 +24,13 @@ export const fetchWithTimeout = (
       ? timeoutSignal
       : AbortSignal.any([callerSignal, timeoutSignal]);
 
-  return fetch(input, { ...init, signal });
+  const headers = new Headers(
+    init?.headers ?? (input instanceof Request ? input.headers : undefined),
+  );
+
+  if (!headers.has('user-agent')) {
+    headers.set('user-agent', USER_AGENT);
+  }
+
+  return fetch(input, { ...init, headers, signal });
 };

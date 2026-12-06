@@ -13,7 +13,7 @@ import type {
 
 import { getConfigProperty } from '../../configuration/config.js';
 import { getSeenPostIds, markPostsSeen } from '../../utils/cache.js';
-import { ERROR_MESSAGES } from '../../utils/constants.js';
+import { ERROR_MESSAGES, USER_AGENT } from '../../utils/constants.js';
 import { fetchWithTimeout } from '../../utils/fetch.js';
 import { HttpError } from '../../utils/http-error.js';
 import { logger } from '../../utils/logger.js';
@@ -35,7 +35,10 @@ export abstract class HtmlStrategy implements ScraperStrategy {
       );
     }
 
-    const auth = new CasAuthentication(credentials);
+    const auth = new CasAuthentication({
+      ...credentials,
+      userAgent: USER_AGENT,
+    });
 
     await auth.authenticate(service);
 
