@@ -39,3 +39,7 @@ export const ACTIVITY_TYPES: Record<string, string> = {
 } as const;
 
 export const CACHE_PATH = 'cache';
+
+// Sent with every request to the scraped sites and the CAS logins.
+export const USER_AGENT =
+  'finki-hub-services-scraper (+https://github.com/finki-hub/services-scraper)';

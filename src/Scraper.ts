@@ -17,7 +17,7 @@ import {
   type ScrapeRunEvent,
 } from './utils/analytics.js';
 import { createMentionComponent } from './utils/components.js';
-import { ERROR_MESSAGES, LOG_MESSAGES } from './utils/constants.js';
+import { ERROR_MESSAGES, LOG_MESSAGES, USER_AGENT } from './utils/constants.js';
 import {
   type MaterializedBatch,
   materializeDeliveryBatches,
@@ -168,6 +168,7 @@ export class Scraper {
       (await isCookieHeaderValid({
         cookieHeader: this.cookie,
         service: this.strategy.scraperService,
+        userAgent: USER_AGENT,
       }));
 
     if (isValidCookie) return;

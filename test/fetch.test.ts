@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { USER_AGENT } from '../src/utils/constants.js';
 import { fetchWithTimeout } from '../src/utils/fetch.js';
 
 const TEST_URL = 'https://example.invalid';
@@ -37,11 +38,34 @@ describe('fetchWithTimeout', () => {
     await fetchWithTimeout(TEST_URL, init);
 
     expect(timeout).toHaveBeenCalledExactlyOnceWith(30_000);
-    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(TEST_URL, {
-      ...init,
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(TEST_URL);
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+      body: 'payload',
+      method: 'POST',
       signal: controller.signal,
     });
-    expect(fetchMock.mock.calls[0]?.[1]?.headers).toBe(headers);
+
+    const sent = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
+
+    expect(sent.get('authorization')).toBe('token');
+    expect(sent.get('user-agent')).toBe(USER_AGENT);
+  });
+
+  it('keeps a User-Agent the request sets, also on a Request', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('ok'));
+    const agent = (call: number) =>
+      new Headers(fetchMock.mock.calls[call]?.[1]?.headers).get('user-agent');
+
+    await fetchWithTimeout(TEST_URL, { headers: { 'User-Agent': 'own' } });
+    await fetchWithTimeout(
+      new Request(TEST_URL, { headers: { 'User-Agent': 'request' } }),
+    );
+
+    expect(agent(0)).toBe('own');
+    expect(agent(1)).toBe('request');
   });
 
   it('combines the timeout and caller cancellation signals', async () => {
