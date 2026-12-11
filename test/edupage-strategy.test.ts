@@ -100,10 +100,10 @@ const listingResponse = (defaultNum: string, ttNums: string[]): Response =>
     },
   });
 
-const timetableResponse = (
-  cards: Array<Record<string, unknown>> = [],
-  lookupRows: LookupRows = {},
-): Response =>
+const timetableResponse = ({
+  cards = [],
+  lookupRows = {},
+}: StrategyOptions = {}): Response =>
   Response.json({
     r: {
       dbiAccessorRes: {
@@ -159,9 +159,7 @@ const runStrategy = async (
     .fn<typeof fetch>()
     .mockResolvedValueOnce(listingResponse(defaultNum, ttNums));
   if (defaultNum !== '') {
-    fetchMock.mockResolvedValueOnce(
-      timetableResponse(options.cards, options.lookupRows),
-    );
+    fetchMock.mockResolvedValueOnce(timetableResponse(options));
   }
   vi.stubGlobal('fetch', fetchMock);
 
