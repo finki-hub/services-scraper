@@ -65,17 +65,19 @@ const validatePaginationPage = (
   return collectionTotal ?? page.total;
 };
 
-const plainText = (html: string): string =>
+export const plainText = (html: string): string =>
   cheerio.load(html).root().text().replaceAll(/\s+/gu, ' ').trim();
+
+// Where posts really lead, for collections whose own pages are empty.
+export type ContentLinks = {
+  byTitle: ReadonlyMap<string, string>;
+  fallback: string;
+};
 
 export abstract class WordPressStrategy implements ScraperStrategy {
   public abstract collection: string;
 
   public includeContent = true;
-
-  // For collections whose posts get reused: a new title on a known post is
-  // announced again.
-  public notifyTitleChanges = false;
 
   public async getChanges(context: StrategyContext): Promise<StrategyResult> {
     const seenIds = getSeenPostIds(context.scraperId);
@@ -88,6 +90,7 @@ export abstract class WordPressStrategy implements ScraperStrategy {
       context.maxPosts,
       isInitialMigration ? migrationCutoff : undefined,
     );
+    const contentLinks = await this.fetchContentLinks();
     const ids = items.map((item) => this.getId(item));
     const posts = items
       .filter(
@@ -95,25 +98,28 @@ export abstract class WordPressStrategy implements ScraperStrategy {
           (!seenIds.has(this.getId(item)) &&
             (migrationCutoff === undefined ||
               item.date_gmt > migrationCutoff)) ||
-          this.hasTitleChanged(context.scraperId, item),
+          this.isReused(context.scraperId, item, contentLinks),
       )
       .toReversed()
-      .map((item) => this.getPostData(item));
+      .map((item) =>
+        this.getPostData(
+          contentLinks === undefined
+            ? item
+            : {
+                ...item,
+                link:
+                  contentLinks.byTitle.get(this.getTitle(item)) ??
+                  contentLinks.fallback,
+              },
+        ),
+      );
 
     return {
       commit: () => {
         markPostsSeen(context.scraperId, ids);
 
-        if (this.notifyTitleChanges) {
-          setSnapshots(
-            context.scraperId,
-            Object.fromEntries(
-              items.map((item) => [
-                this.getTitleKey(item),
-                this.getTitle(item),
-              ]),
-            ),
-          );
+        if (contentLinks !== undefined) {
+          this.saveContent(context.scraperId, items, contentLinks);
         }
 
         if (isInitialMigration && migrationCutoff !== undefined) {
@@ -127,6 +133,12 @@ export abstract class WordPressStrategy implements ScraperStrategy {
       itemsFound: items.length,
       posts,
     };
+  }
+
+  // Collections that return links also have their known posts announced again
+  // when the title or link changes, because those posts get reused.
+  protected fetchContentLinks(): Promise<ContentLinks | undefined> {
+    return Promise.resolve(undefined);
   }
 
   protected getPostData(item: WordPressItem): PostData {
@@ -244,6 +256,10 @@ export abstract class WordPressStrategy implements ScraperStrategy {
     return `wordpress:${this.collection}:${item.id}`;
   }
 
+  private getLinkKey(item: WordPressItem): string {
+    return `link:${this.getId(item)}`;
+  }
+
   private getTitle(item: WordPressItem): string {
     return plainText(item.title.rendered) || '?';
   }
@@ -252,12 +268,48 @@ export abstract class WordPressStrategy implements ScraperStrategy {
     return `title:${this.getId(item)}`;
   }
 
-  // A post without a saved title is baselined silently on commit.
-  private hasTitleChanged(scraperId: string, item: WordPressItem): boolean {
-    if (!this.notifyTitleChanges) return false;
+  // Posts without saved content are baselined silently on commit. Links count
+  // only when both are known, so a missing one cannot cause a notification.
+  private isReused(
+    scraperId: string,
+    item: WordPressItem,
+    contentLinks: ContentLinks | undefined,
+  ): boolean {
+    if (contentLinks === undefined) return false;
 
+    const title = this.getTitle(item);
     const savedTitle = getSnapshot(scraperId, this.getTitleKey(item));
 
-    return savedTitle !== undefined && savedTitle !== this.getTitle(item);
+    if (savedTitle === undefined) return false;
+    if (savedTitle !== title) return true;
+
+    const link = contentLinks.byTitle.get(title);
+    const savedLink = getSnapshot(scraperId, this.getLinkKey(item)) ?? '';
+
+    return link !== undefined && savedLink !== '' && savedLink !== link;
+  }
+
+  private saveContent(
+    scraperId: string,
+    items: WordPressItem[],
+    { byTitle }: ContentLinks,
+  ): void {
+    const entries = items.flatMap((item) => {
+      const title = this.getTitle(item);
+      const titleKey = this.getTitleKey(item);
+      const linkKey = this.getLinkKey(item);
+      // While a link is missing, keep the last one known for the same title.
+      const knownLink =
+        getSnapshot(scraperId, titleKey) === title
+          ? getSnapshot(scraperId, linkKey)
+          : undefined;
+
+      return [
+        [titleKey, title],
+        [linkKey, byTitle.get(title) ?? knownLink ?? ''],
+      ] as const;
+    });
+
+    setSnapshots(scraperId, Object.fromEntries(entries));
   }
 }

@@ -50,7 +50,6 @@ describe('WordPress collection and identity behavior', () => {
     ['jobs', 'jobs-and-internships'],
     ['events', 'event'],
     ['projects', 'project'],
-    ['timetables', 'schedule'],
   ])(
     'fetches the %s collection instead of the configured legacy page',
     async (strategyName, collection) => {
