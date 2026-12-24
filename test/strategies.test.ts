@@ -103,7 +103,7 @@ test('skips ID-less authenticated HTML without logging private content or changi
   expect(result.itemsFound).toBe(2);
   expect(result.posts.map(({ id }) => id)).toStrictEqual(['valid-post']);
   expect(log.mock.calls).toStrictEqual([
-    ['[course] Post ID not found; skipping malformed post'],
+    ['[course] Post ID not found; skipping 1 malformed post(s)'],
   ]);
 
   const logged = JSON.stringify(log.mock.calls);
@@ -321,6 +321,69 @@ describe('ActivitiesStrategy', () => {
     expect(strings).toContain('Тип:');
     expect(strings).toContain('Форум');
     expect(strings).toContain('Read the forum before class.');
+  });
+
+  it('reports activities added below maxPosts without announcing existing ones', async () => {
+    const seen = new Set<string>();
+    const snapshots = new Map<string, string>();
+    vi.doMock(configModulePath, () => ({ getConfigProperty: () => {} }));
+    vi.doMock(cacheModulePath, () => ({
+      getSeenPostIds: () => new Set(seen),
+      getSnapshot: (_id: string, key: string) => snapshots.get(key),
+      markPostsSeen: (_id: string, ids: Array<null | string>) => {
+        for (const id of ids) if (id !== null) seen.add(id);
+      },
+      setSnapshot: (_id: string, key: string, value: string) => {
+        snapshots.set(key, value);
+      },
+    }));
+
+    const { ActivitiesStrategy } =
+      await import('../src/strategies/ActivitiesStrategy.js');
+    const scrape = async (count: number) => {
+      const html = Array.from(
+        { length: count },
+        (_, id) => `<li class="activity" data-id="${id}"></li>`,
+      ).join('');
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>().mockResolvedValue(new Response(html)),
+      );
+      const result = await new ActivitiesStrategy().getChanges({
+        cookie: undefined,
+        link: 'https://courses.test/course',
+        maxPosts: 2,
+        scraperId: 'course',
+      });
+      result.commit();
+
+      return result.posts.map(({ id }) => id);
+    };
+
+    // An existing cache from before the whole page was checked.
+    seen.add('0').add('1');
+
+    await expect(scrape(5)).resolves.toStrictEqual([]);
+    await expect(scrape(8)).resolves.toStrictEqual(['6', '5']);
+    await expect(scrape(8)).resolves.toStrictEqual(['7']);
+    await expect(scrape(8)).resolves.toStrictEqual([]);
+  });
+
+  it('escapes mentions and Markdown in scraped text', async () => {
+    vi.doMock(configModulePath, () => ({ getConfigProperty: () => {} }));
+
+    const { ActivitiesStrategy } =
+      await import('../src/strategies/ActivitiesStrategy.js');
+    const post = new ActivitiesStrategy().getPostData(
+      loadElement(
+        '<li class="activity"><div class="activity-item" data-activityname="@everyone **x**"></div></li>',
+        'li',
+      ),
+    );
+    const strings = collectStrings(post.component.toJSON()).join('\n');
+
+    expect(strings).not.toContain('@everyone');
+    expect(strings).not.toContain('**x**');
   });
 
   it('builds cookie request init only when a cookie exists', async () => {

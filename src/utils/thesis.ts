@@ -6,7 +6,7 @@ import {
   SeparatorSpacingSize,
 } from 'discord.js';
 
-import { truncateString } from './components.js';
+import { escapeDiscordText, truncateString } from './components.js';
 
 export type ThesisPerson = {
   label: string;
@@ -38,13 +38,17 @@ export const createThesisContainer = ({
 
   container
     .addTextDisplayComponents((textDisplayComponent) =>
-      textDisplayComponent.setContent(`-# ${typeLabel}\n${bold(identity)}`),
+      textDisplayComponent.setContent(
+        `-# ${typeLabel}\n${bold(escapeDiscordText(identity))}`,
+      ),
     )
     .addSeparatorComponents((separatorComponent) =>
       separatorComponent.setSpacing(SeparatorSpacingSize.Large),
     )
     .addTextDisplayComponents((textDisplayComponent) =>
-      textDisplayComponent.setContent(heading(title, HeadingLevel.Three)),
+      textDisplayComponent.setContent(
+        heading(escapeDiscordText(title), HeadingLevel.Three),
+      ),
     )
     .addSeparatorComponents((separatorComponent) =>
       separatorComponent
@@ -53,7 +57,9 @@ export const createThesisContainer = ({
     )
     .addTextDisplayComponents((textDisplayComponent) =>
       textDisplayComponent.setContent(
-        content === '?' ? 'Нема опис.' : truncateString(content),
+        content === '?'
+          ? 'Нема опис.'
+          : escapeDiscordText(truncateString(content)),
       ),
     )
     .addSeparatorComponents((separatorComponent) =>
@@ -64,7 +70,9 @@ export const createThesisContainer = ({
     const label = bold(`${person.label}:`);
 
     container.addTextDisplayComponents((textDisplayComponent) =>
-      textDisplayComponent.setContent(`${label} ${person.name}`),
+      textDisplayComponent.setContent(
+        `${label} ${escapeDiscordText(person.name)}`,
+      ),
     );
   }
 

@@ -21,6 +21,7 @@ import { ERROR_MESSAGES, LOG_MESSAGES, USER_AGENT } from './utils/constants.js';
 import {
   type MaterializedBatch,
   materializeDeliveryBatches,
+  splitBatch,
 } from './utils/delivery.js';
 import {
   formatSafeErrorDetails,
@@ -39,6 +40,7 @@ type PendingDelivery = {
   batches: MaterializedBatch[];
   commit: () => void;
   cursor: number;
+  delivered: boolean;
   itemsFound: number;
   itemsNew: number;
   preflightError?: Error;
@@ -239,6 +241,7 @@ export class Scraper {
       batches: [],
       commit: result.commit,
       cursor: 0,
+      delivered: false,
       itemsFound: result.itemsFound ?? result.posts.length,
       itemsNew: result.posts.length,
       skipped: 0,
@@ -409,6 +412,27 @@ export class Scraper {
     }
   }
 
+  // Discord rejects an invalid message on every retry. Resend its posts one by
+  // one, and skip a post that is still rejected on its own.
+  private isolateRejectedBatch(
+    pending: PendingDelivery,
+    batch: MaterializedBatch,
+    run: ScrapeRunEvent,
+  ): void {
+    if (batch.postCount > 1) {
+      pending.batches.splice(pending.cursor, 1, ...splitBatch(batch));
+      run.notAttempted = (run.notAttempted ?? 0) + batch.postCount;
+      return;
+    }
+
+    pending.cursor += 1;
+    pending.skipped += 1;
+    run.skipped = pending.skipped;
+    this.logger.error(
+      `[${this.scraperName}] Skipped a post rejected by Discord`,
+    );
+  }
+
   private async notifyRecovery(failedRuns: number): Promise<void> {
     const webhook = errorWebhook ?? this.webhook;
 
@@ -447,6 +471,9 @@ export class Scraper {
     webhook: WebhookClient,
     run: ScrapeRunEvent,
   ): Promise<void> {
+    const { role } = this.scraperConfig;
+    let rejection: Error | undefined;
+
     while (pending.cursor < pending.batches.length) {
       const batch = pending.batches[pending.cursor];
       if (batch === undefined) return;
@@ -457,6 +484,10 @@ export class Scraper {
           (run.notAttempted ?? 0) - batch.postCount,
         );
         await webhook.send({
+          allowedMentions: {
+            parse: [],
+            roles: role === undefined || role === '' ? [] : [role],
+          },
           components: batch.components,
           flags: MessageFlagsBitField.Flags.IsComponentsV2,
           username: this.scraperConfig.name ?? this.scraperName,
@@ -465,12 +496,28 @@ export class Scraper {
         // Advance immediately after Discord acknowledges the message, before
         // analytics or other fallible work can interrupt this run.
         pending.cursor += 1;
+        pending.delivered = true;
         run.confirmedSent += batch.postCount;
       } catch (error) {
-        run.failedAttempted += batch.postCount;
-        throw error;
+        if (getSafeErrorDetails(error).status !== 400) {
+          run.failedAttempted += batch.postCount;
+          throw error;
+        }
+        rejection =
+          error instanceof Error ? error : new Error('delivery_rejected');
+        run.attempted -= batch.postCount;
+        this.isolateRejectedBatch(pending, batch, run);
       }
     }
+
+    // Nothing was accepted, so the problem may not be the posts themselves.
+    // Fail and refetch instead of marking them as seen.
+    if (rejection === undefined || pending.delivered) {
+      return;
+    }
+
+    this.pendingDelivery = undefined;
+    throw rejection;
   }
 
   private setFetchedRunCounts(

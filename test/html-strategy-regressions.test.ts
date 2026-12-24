@@ -123,6 +123,15 @@ describe('HtmlStrategy DOM selection regressions', () => {
     ]);
   });
 
+  it('throws when no matched post has an ID', async () => {
+    const { strategy } = await setupHtmlStrategy('<article>post</article>');
+    cacheMocks.getSeenPostIds.mockReturnValue(new Set());
+
+    await expect(
+      strategy.getChanges({ ...context, maxPosts: 5 }),
+    ).rejects.toThrow('Post IDs not found');
+  });
+
   it('throws when an HTML fragment selector contains only comment and text nodes', async () => {
     const { fetchMock, strategy } = await setupHtmlStrategy(
       '<!-- no post elements -->just text',
