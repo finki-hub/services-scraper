@@ -5,7 +5,7 @@ import { ContainerBuilder, heading, HeadingLevel, hyperlink } from 'discord.js';
 import type { CheerioElement as Element } from '../lib/Html.js';
 import type { PostData } from '../lib/Post.js';
 
-import { truncateString } from '../utils/components.js';
+import { escapeDiscordText, truncateString } from '../utils/components.js';
 import { HtmlStrategy } from './base/HtmlStrategy.js';
 
 const PARTNER_LABELS = ['Gold partner', 'Silver partner'] as const;
@@ -55,7 +55,9 @@ export class PartnersStrategy extends HtmlStrategy {
     const url = $element.find('a').attr('href')?.trim() ?? null;
 
     const textContent = $element.text() || null;
-    let name = truncateString(cleanPartnerName(textContent) ?? '?');
+    let name = escapeDiscordText(
+      truncateString(cleanPartnerName(textContent) ?? '?'),
+    );
 
     if (url && isSupportedByPartner(url)) {
       name = 'A1';

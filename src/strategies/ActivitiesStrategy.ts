@@ -13,7 +13,7 @@ import { Service } from 'finki-auth';
 import type { CheerioElement as Element } from '../lib/Html.js';
 import type { PostData } from '../lib/Post.js';
 
-import { truncateString } from '../utils/components.js';
+import { escapeDiscordText, truncateString } from '../utils/components.js';
 import { ACTIVITY_TYPES } from '../utils/constants.js';
 import { HtmlStrategy } from './base/HtmlStrategy.js';
 
@@ -21,6 +21,9 @@ const whitespaceRegex = /\s+/u;
 
 export class ActivitiesStrategy extends HtmlStrategy {
   public idsSelector = 'li.activity';
+
+  // Course pages list activities by section, so a new one can be anywhere.
+  public override newestFirst = false;
 
   public postsSelector = 'li.activity';
 
@@ -37,9 +40,11 @@ export class ActivitiesStrategy extends HtmlStrategy {
   }
 
   public getPostData($element: Cheerio<Element>): PostData {
-    const name = truncateString(
-      $element.find('div.activity-item').attr('data-activityname')?.trim() ??
-        '?',
+    const name = escapeDiscordText(
+      truncateString(
+        $element.find('div.activity-item').attr('data-activityname')?.trim() ??
+          '?',
+      ),
     );
 
     const link =
@@ -73,7 +78,9 @@ export class ActivitiesStrategy extends HtmlStrategy {
           separatorComponent.setSpacing(SeparatorSpacingSize.Large),
         )
         .addTextDisplayComponents((textDisplayComponent) =>
-          textDisplayComponent.setContent(truncateString(description)),
+          textDisplayComponent.setContent(
+            escapeDiscordText(truncateString(description)),
+          ),
         );
     }
 

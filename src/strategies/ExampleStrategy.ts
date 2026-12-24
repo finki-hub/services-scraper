@@ -5,7 +5,7 @@ import { ContainerBuilder, heading, HeadingLevel, hyperlink } from 'discord.js';
 import type { CheerioElement as Element } from '../lib/Html.js';
 import type { PostData } from '../lib/Post.js';
 
-import { truncateString } from '../utils/components.js';
+import { escapeDiscordText, truncateString } from '../utils/components.js';
 import { HtmlStrategy } from './base/HtmlStrategy.js';
 
 export class ExampleStrategy extends HtmlStrategy {
@@ -25,7 +25,9 @@ export class ExampleStrategy extends HtmlStrategy {
     const url = $element.find('a').attr('href')?.trim();
     const link = url ?? null;
 
-    const title = truncateString($element.find('a').text().trim() || '?');
+    const title = escapeDiscordText(
+      truncateString($element.find('a').text().trim() || '?'),
+    );
 
     const component = new ContainerBuilder().addTextDisplayComponents(
       (textDisplayComponent) =>

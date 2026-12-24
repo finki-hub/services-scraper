@@ -12,18 +12,36 @@ import type {
 } from '../../lib/Scraper.js';
 
 import { getConfigProperty } from '../../configuration/config.js';
-import { getSeenPostIds, markPostsSeen } from '../../utils/cache.js';
+import {
+  getSeenPostIds,
+  getSnapshot,
+  markPostsSeen,
+  setSnapshot,
+} from '../../utils/cache.js';
 import { ERROR_MESSAGES, USER_AGENT } from '../../utils/constants.js';
 import { fetchWithTimeout } from '../../utils/fetch.js';
 import { HttpError } from '../../utils/http-error.js';
 import { logger } from '../../utils/logger.js';
 
-const NO_CHANGES: StrategyResult = {
-  commit: () => {},
-  posts: [],
+const BASELINE_SNAPSHOT_KEY = 'html-page-baseline';
+
+type PageEntry = {
+  element: Element;
+  id: null | string;
+};
+
+type PostSelection = {
+  commitIds: Array<null | string>;
+  isBaseline: boolean;
+  posts: PageEntry[];
+  total: number;
 };
 
 export abstract class HtmlStrategy implements ScraperStrategy {
+  // When false, new posts can appear anywhere on the page, so the whole page is
+  // checked and `maxPosts` only limits how many are posted per run.
+  public newestFirst = true;
+
   public abstract postsSelector: string;
 
   public async getCasAuthCookie(service: Service): Promise<string> {
@@ -49,40 +67,33 @@ export abstract class HtmlStrategy implements ScraperStrategy {
     const response = await this.fetchHtml(context);
     const $ = cheerio.load(response);
 
-    const posts = this.getPostsFromDom($, context.maxPosts);
+    const elements = this.getPostsFromDom($);
     const seenIds = getSeenPostIds(context.scraperId);
-    const allIds = posts.map((post) => this.getId($(post)));
+    const { commitIds, isBaseline, posts, total } = this.selectPosts(
+      elements.map((element) => ({
+        element,
+        id: this.getId($(element)),
+      })),
+      seenIds,
+      context,
+    );
 
-    if (allIds.every((id) => id === null || seenIds.has(id))) {
-      return { ...NO_CHANGES, itemsFound: posts.length };
-    }
-
-    const newPosts: PostData[] = [];
-
-    for (const post of posts.toReversed()) {
-      const data = this.getPostData($(post), context.accentColor);
-
-      if (data.id === null) {
-        logger.error(
-          `[${context.scraperId}] Post ID not found; skipping malformed post`,
-        );
-
-        continue;
-      }
-
-      if (seenIds.has(data.id)) {
-        continue;
-      }
-
-      newPosts.push(data);
-    }
+    const newPosts = posts.filter(({ id }) => id !== null && !seenIds.has(id));
+    // Post oldest first, or in page order when the page is not chronological.
+    const orderedPosts = this.newestFirst ? newPosts.toReversed() : newPosts;
 
     return {
       commit: () => {
-        markPostsSeen(context.scraperId, allIds);
+        markPostsSeen(context.scraperId, commitIds);
+
+        if (isBaseline) {
+          setSnapshot(context.scraperId, BASELINE_SNAPSHOT_KEY, 'done');
+        }
       },
-      itemsFound: posts.length,
-      posts: newPosts,
+      itemsFound: total,
+      posts: orderedPosts.map(({ element }) =>
+        this.getPostData($(element), context.accentColor),
+      ),
     };
   }
 
@@ -131,18 +142,68 @@ export abstract class HtmlStrategy implements ScraperStrategy {
     }
   }
 
-  private getPostsFromDom($: CheerioAPI, maxPosts: number): Element[] {
+  private getPostsFromDom($: CheerioAPI): Element[] {
     const posts = $(this.postsSelector)
       .filter((_, element): element is Element =>
         ['script', 'style', 'tag'].includes(element.type),
       )
       .toArray();
-    const lastPosts = posts.slice(0, maxPosts);
 
-    if (lastPosts.length === 0) {
+    if (posts.length === 0) {
       throw new Error(ERROR_MESSAGES.postsNotFound);
     }
 
-    return lastPosts;
+    return posts;
+  }
+
+  private selectPosts(
+    entries: PageEntry[],
+    seenIds: Set<string>,
+    { maxPosts, scraperId }: StrategyContext,
+  ): PostSelection {
+    const checked = this.newestFirst ? entries.slice(0, maxPosts) : entries;
+    const missingIds = checked.filter(({ id }) => id === null).length;
+
+    if (missingIds === checked.length) {
+      throw new Error(ERROR_MESSAGES.postIdsNotFound);
+    }
+    if (missingIds > 0) {
+      logger.error(
+        `[${scraperId}] Post ID not found; skipping ${missingIds} malformed post(s)`,
+      );
+    }
+
+    const total = checked.length;
+
+    if (this.newestFirst) {
+      return {
+        commitIds: checked.map(({ id }) => id),
+        isBaseline: false,
+        posts: checked,
+        total,
+      };
+    }
+
+    // The first whole-page run records everything below `maxPosts` without
+    // posting it, so existing posts are not announced as new.
+    if (getSnapshot(scraperId, BASELINE_SNAPSHOT_KEY) === undefined) {
+      return {
+        commitIds: checked.map(({ id }) => id),
+        isBaseline: true,
+        posts: checked.slice(0, maxPosts),
+        total,
+      };
+    }
+
+    const posts = checked
+      .filter(({ id }) => id !== null && !seenIds.has(id))
+      .slice(0, maxPosts);
+
+    return {
+      commitIds: posts.map(({ id }) => id),
+      isBaseline: false,
+      posts,
+      total,
+    };
   }
 }

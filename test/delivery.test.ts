@@ -156,3 +156,18 @@ test('rejects a post whose builder cannot be serialized', () => {
     'unserializable',
   );
 });
+
+test('packs and skips posts by total text length', () => {
+  const textPost = (length: number) =>
+    builder({
+      components: [{ content: 'x'.repeat(length), type: 10 }],
+      type: 17,
+    });
+  const { batches, skippedPostCount } = materializeDeliveryBatches(
+    [textPost(1_990), textPost(2_000), textPost(11), textPost(3_991)] as never,
+    builder({ content: 'm'.repeat(10), type: 10 }) as never,
+  );
+
+  expect(batches.map((batch) => batch.postCount)).toStrictEqual([2, 1]);
+  expect(skippedPostCount).toBe(1);
+});

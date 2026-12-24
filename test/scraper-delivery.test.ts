@@ -191,6 +191,7 @@ const setupRun = async (
     count?: number;
     errorDelay?: number;
     oversized?: boolean | number;
+    role?: string;
     sendPosts?: boolean;
     stage?: 'acquire' | 'commit' | 'delivery' | 'fetch' | undefined;
     telemetryFails?: boolean;
@@ -291,7 +292,9 @@ const setupRun = async (
     },
   }));
   vi.doMock('../src/utils/components.js', () => ({
-    createMentionComponent: vi.fn<() => void>(),
+    createMentionComponent: (role: string) => ({
+      toJSON: () => ({ content: role, type: 10 }),
+    }),
   }));
   vi.doMock('finki-auth', () => ({
     isCookieHeaderValid: vi
@@ -320,6 +323,7 @@ const setupRun = async (
           delivery: {
             accentColor: options.accentColor,
             link: sentinel,
+            role: options.role,
             strategy: 'delivery',
           },
         },
@@ -807,6 +811,75 @@ test('partial failure resumes at the failed batch without refetching', async () 
   });
 
   fixture.assertSafe();
+});
+
+test('isolates and skips only the post Discord rejects', async () => {
+  const fixture = await setupRun({ count: 6 });
+  const badRequest = Object.assign(secretError(), { status: 400 });
+  fixture.send
+    .mockRejectedValueOnce(badRequest)
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(badRequest);
+  await fixture.run();
+
+  // The batch of four, its four posts one by one, then the batch of two.
+  expect(fixture.send).toHaveBeenCalledTimes(6);
+  expect(fixture.commit).toHaveBeenCalledOnce();
+  expect(fixture.terminal()[0]).toMatchObject({
+    attempted: 5,
+    confirmed_sent: 5,
+    failed_attempted: 0,
+    not_attempted: 0,
+    outcome: 'partial',
+    skipped: 1,
+  });
+
+  fixture.assertSafe();
+});
+
+test('refetches without committing when Discord rejects every post', async () => {
+  const fixture = await setupRun({ count: 2 });
+  fixture.send.mockRejectedValue(Object.assign(secretError(), { status: 400 }));
+  fixture.sleep.mockResolvedValueOnce(undefined);
+  await fixture.run();
+
+  expect(fixture.getChanges).toHaveBeenCalledTimes(2);
+  expect(fixture.commit).not.toHaveBeenCalled();
+  expect(fixture.terminal()[0]).toMatchObject({
+    reason: 'delivery_error',
+    status: 'error',
+  });
+
+  fixture.assertSafe();
+});
+
+test('mentions only the configured role, also when a batch is split', async () => {
+  const role = '123456789012345678';
+  const fixture = await setupRun({ count: 2, role });
+  fixture.send.mockRejectedValueOnce(
+    Object.assign(secretError(), { status: 400 }),
+  );
+  await fixture.run();
+
+  expect(fixture.send).toHaveBeenCalledTimes(3);
+
+  for (const [payload] of fixture.send.mock.calls) {
+    expect(payload).toMatchObject({
+      allowedMentions: { parse: [], roles: [role] },
+      components: expect.arrayContaining([
+        { content: role, type: 10 },
+      ]) as unknown,
+    });
+  }
+});
+
+test('allows no mentions without a configured role', async () => {
+  const fixture = await setupRun({ count: 1 });
+  await fixture.run();
+
+  expect(fixture.send).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ allowedMentions: { parse: [], roles: [] } }),
+  );
 });
 
 test('commit failure retry is commit-only and later polling fetches fresh changes', async () => {

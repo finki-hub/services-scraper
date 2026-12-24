@@ -1,7 +1,6 @@
 import * as cheerio from 'cheerio';
 import {
   ContainerBuilder,
-  escapeMarkdown,
   heading,
   HeadingLevel,
   hyperlink,
@@ -23,7 +22,7 @@ import {
   markPostsSeen,
   setSnapshot,
 } from '../../utils/cache.js';
-import { truncateString } from '../../utils/components.js';
+import { escapeDiscordText, truncateString } from '../../utils/components.js';
 import { ERROR_MESSAGES } from '../../utils/constants.js';
 import { fetchWithTimeout } from '../../utils/fetch.js';
 import { HttpError } from '../../utils/http-error.js';
@@ -67,21 +66,6 @@ const validatePaginationPage = (
 
 const plainText = (html: string): string =>
   cheerio.load(html).root().text().replaceAll(/\s+/gu, ' ').trim();
-
-const escapeDiscordText = (text: string): string =>
-  escapeMarkdown(
-    text
-      .replaceAll('[', '［')
-      .replaceAll(']', '］')
-      .replaceAll('(', '（')
-      .replaceAll(')', '）'),
-    {
-      bulletedList: true,
-      heading: true,
-      maskedLink: true,
-      numberedList: true,
-    },
-  ).replaceAll('@', '@\u{200B}');
 
 export abstract class WordPressStrategy implements ScraperStrategy {
   public abstract collection: string;
