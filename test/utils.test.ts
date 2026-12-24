@@ -7,7 +7,7 @@ import {
   Strategy,
   StrategySchema,
 } from '../src/lib/Scraper.js';
-import { truncateString } from '../src/utils/components.js';
+import { escapeDiscordText, truncateString } from '../src/utils/components.js';
 import { ERROR_MESSAGES } from '../src/utils/constants.js';
 import {
   formatSafeErrorDetails,
@@ -15,6 +15,7 @@ import {
 } from '../src/utils/error-details.js';
 import { HttpError } from '../src/utils/http-error.js';
 
+const discordMentionRegex = /@(?:everyone|here|[!&]?\d)/u;
 const invalidInputRegex = /Invalid/u;
 const schemaErrorRegex = /Invalid|Too small/u;
 
@@ -30,6 +31,18 @@ describe('truncateString', () => {
 
   it('truncates long strings and preserves max length', () => {
     expect(truncateString('1234567890', 6)).toBe('123...');
+  });
+});
+
+describe('escapeDiscordText', () => {
+  it('breaks Discord mentions', () => {
+    expect(
+      escapeDiscordText('@everyone @here <@123> <@!123> <@&123>'),
+    ).not.toMatch(discordMentionRegex);
+  });
+
+  it('keeps email addresses copyable', () => {
+    expect(escapeDiscordText('ana@finki.ukim.mk')).toBe('ana@finki.ukim.mk');
   });
 });
 

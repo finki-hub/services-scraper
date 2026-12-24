@@ -78,6 +78,10 @@ export abstract class HtmlStrategy implements ScraperStrategy {
       context,
     );
 
+    const newPosts = posts.filter(({ id }) => id !== null && !seenIds.has(id));
+    // Post oldest first, or in page order when the page is not chronological.
+    const orderedPosts = this.newestFirst ? newPosts.toReversed() : newPosts;
+
     return {
       commit: () => {
         markPostsSeen(context.scraperId, commitIds);
@@ -87,12 +91,9 @@ export abstract class HtmlStrategy implements ScraperStrategy {
         }
       },
       itemsFound: total,
-      posts: posts
-        .filter(({ id }) => id !== null && !seenIds.has(id))
-        .toReversed()
-        .map(({ element }) =>
-          this.getPostData($(element), context.accentColor),
-        ),
+      posts: orderedPosts.map(({ element }) =>
+        this.getPostData($(element), context.accentColor),
+      ),
     };
   }
 

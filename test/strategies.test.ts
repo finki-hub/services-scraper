@@ -364,7 +364,7 @@ describe('ActivitiesStrategy', () => {
     seen.add('0').add('1');
 
     await expect(scrape(5)).resolves.toStrictEqual([]);
-    await expect(scrape(8)).resolves.toStrictEqual(['6', '5']);
+    await expect(scrape(8)).resolves.toStrictEqual(['5', '6']);
     await expect(scrape(8)).resolves.toStrictEqual(['7']);
     await expect(scrape(8)).resolves.toStrictEqual([]);
   });

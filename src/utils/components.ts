@@ -6,6 +6,9 @@ export const createMentionComponent = (roleId: string) =>
 export const truncateString = (str: string, maxLength = 500): string =>
   str.length > maxLength ? `${str.slice(0, maxLength - 3)}...` : str;
 
+// Matches only the @ of a Discord mention, so email addresses stay copyable.
+const MENTION_REGEX = /(?<=<)@|@(?=everyone|here)/gu;
+
 export const escapeDiscordText = (text: string): string =>
   escapeMarkdown(
     text
@@ -19,4 +22,4 @@ export const escapeDiscordText = (text: string): string =>
       maskedLink: true,
       numberedList: true,
     },
-  ).replaceAll('@', '@\u{200B}');
+  ).replaceAll(MENTION_REGEX, '@\u{200B}');

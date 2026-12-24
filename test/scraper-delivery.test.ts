@@ -191,6 +191,7 @@ const setupRun = async (
     count?: number;
     errorDelay?: number;
     oversized?: boolean | number;
+    role?: string;
     sendPosts?: boolean;
     stage?: 'acquire' | 'commit' | 'delivery' | 'fetch' | undefined;
     telemetryFails?: boolean;
@@ -291,7 +292,9 @@ const setupRun = async (
     },
   }));
   vi.doMock('../src/utils/components.js', () => ({
-    createMentionComponent: vi.fn<() => void>(),
+    createMentionComponent: (role: string) => ({
+      toJSON: () => ({ content: role, type: 10 }),
+    }),
   }));
   vi.doMock('finki-auth', () => ({
     isCookieHeaderValid: vi
@@ -320,6 +323,7 @@ const setupRun = async (
           delivery: {
             accentColor: options.accentColor,
             link: sentinel,
+            role: options.role,
             strategy: 'delivery',
           },
         },
@@ -849,7 +853,27 @@ test('refetches without committing when Discord rejects every post', async () =>
   fixture.assertSafe();
 });
 
-test('allows only the configured role to be mentioned', async () => {
+test('mentions only the configured role, also when a batch is split', async () => {
+  const role = '123456789012345678';
+  const fixture = await setupRun({ count: 2, role });
+  fixture.send.mockRejectedValueOnce(
+    Object.assign(secretError(), { status: 400 }),
+  );
+  await fixture.run();
+
+  expect(fixture.send).toHaveBeenCalledTimes(3);
+
+  for (const [payload] of fixture.send.mock.calls) {
+    expect(payload).toMatchObject({
+      allowedMentions: { parse: [], roles: [role] },
+      components: expect.arrayContaining([
+        { content: role, type: 10 },
+      ]) as unknown,
+    });
+  }
+});
+
+test('allows no mentions without a configured role', async () => {
   const fixture = await setupRun({ count: 1 });
   await fixture.run();
 
