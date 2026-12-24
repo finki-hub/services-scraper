@@ -21,6 +21,7 @@ import {
   getSnapshot,
   markPostsSeen,
   setSnapshot,
+  setSnapshots,
 } from '../../utils/cache.js';
 import { escapeDiscordText, truncateString } from '../../utils/components.js';
 import { ERROR_MESSAGES } from '../../utils/constants.js';
@@ -72,6 +73,10 @@ export abstract class WordPressStrategy implements ScraperStrategy {
 
   public includeContent = true;
 
+  // For collections whose posts get reused: a new title on a known post is
+  // announced again.
+  public notifyTitleChanges = false;
+
   public async getChanges(context: StrategyContext): Promise<StrategyResult> {
     const seenIds = getSeenPostIds(context.scraperId);
     const savedCutoff = getSnapshot(context.scraperId, MIGRATION_SNAPSHOT_KEY);
@@ -87,8 +92,10 @@ export abstract class WordPressStrategy implements ScraperStrategy {
     const posts = items
       .filter(
         (item) =>
-          !seenIds.has(this.getId(item)) &&
-          (migrationCutoff === undefined || item.date_gmt > migrationCutoff),
+          (!seenIds.has(this.getId(item)) &&
+            (migrationCutoff === undefined ||
+              item.date_gmt > migrationCutoff)) ||
+          this.hasTitleChanged(context.scraperId, item),
       )
       .toReversed()
       .map((item) => this.getPostData(item));
@@ -96,6 +103,18 @@ export abstract class WordPressStrategy implements ScraperStrategy {
     return {
       commit: () => {
         markPostsSeen(context.scraperId, ids);
+
+        if (this.notifyTitleChanges) {
+          setSnapshots(
+            context.scraperId,
+            Object.fromEntries(
+              items.map((item) => [
+                this.getTitleKey(item),
+                this.getTitle(item),
+              ]),
+            ),
+          );
+        }
 
         if (isInitialMigration && migrationCutoff !== undefined) {
           setSnapshot(
@@ -227,5 +246,18 @@ export abstract class WordPressStrategy implements ScraperStrategy {
 
   private getTitle(item: WordPressItem): string {
     return plainText(item.title.rendered) || '?';
+  }
+
+  private getTitleKey(item: WordPressItem): string {
+    return `title:${this.getId(item)}`;
+  }
+
+  // A post without a saved title is baselined silently on commit.
+  private hasTitleChanged(scraperId: string, item: WordPressItem): boolean {
+    if (!this.notifyTitleChanges) return false;
+
+    const savedTitle = getSnapshot(scraperId, this.getTitleKey(item));
+
+    return savedTitle !== undefined && savedTitle !== this.getTitle(item);
   }
 }
