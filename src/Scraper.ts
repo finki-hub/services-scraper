@@ -130,7 +130,7 @@ export class Scraper {
       } catch (error) {
         run.status = 'error';
         run.outcome = 'failed';
-        if (run.reason !== 'missing_webhook') {
+        if (run.reason !== 'missing_webhook' && run.reason !== 'login_failed') {
           const reasons = {
             /* eslint-disable camelcase -- Fixed telemetry phase names. */
             commit: 'commit_error',
@@ -159,21 +159,7 @@ export class Scraper {
   public async validateCookie(): Promise<void> {
     const usesCookies = this.strategy.getCookie !== undefined;
 
-    if (!usesCookies) {
-      return;
-    }
-
-    const isValidCookie =
-      this.strategy.scraperService !== undefined &&
-      this.cookie !== undefined &&
-      this.cookie !== '' &&
-      (await isCookieHeaderValid({
-        cookieHeader: this.cookie,
-        service: this.strategy.scraperService,
-        userAgent: USER_AGENT,
-      }));
-
-    if (isValidCookie) return;
+    if (!usesCookies || (await this.isCookieValid(this.cookie))) return;
 
     this.logger.info(`[${this.scraperName}] ${LOG_MESSAGES.cookieInvalid}`);
     this.cookie = undefined;
@@ -332,7 +318,19 @@ export class Scraper {
       }
 
       run.phase = 'fetch';
-      const strategyResult = await this.fetchStrategyResult(maxPosts);
+      let strategyResult: StrategyResult;
+
+      try {
+        strategyResult = await this.fetchStrategyResult(maxPosts);
+      } catch (error) {
+        if (await this.isLoginFailure(error)) {
+          run.reason = 'login_failed';
+          this.cookie = undefined;
+        }
+
+        throw error;
+      }
+
       this.setFetchedRunCounts(run, strategyResult);
       if (strategyResult.posts.length === 0) {
         this.commitEmptyResult(run, strategyResult.commit);
@@ -409,6 +407,39 @@ export class Scraper {
       this.logger.error(
         `[${this.scraperName}] Run: ${run.runId} Failed to send error to webhook`,
       );
+    }
+  }
+
+  private async isCookieValid(cookie: string | undefined): Promise<boolean> {
+    return (
+      this.strategy.scraperService !== undefined &&
+      cookie !== undefined &&
+      cookie !== '' &&
+      (await isCookieHeaderValid({
+        cookieHeader: cookie,
+        service: this.strategy.scraperService,
+        userAgent: USER_AGENT,
+      }))
+    );
+  }
+
+  // A site can fail to log in without an error, which only shows when its page
+  // cannot be read.
+  private async isLoginFailure(error: unknown): Promise<boolean> {
+    const { status } = getSafeErrorDetails(error);
+
+    if (
+      this.cookie === undefined ||
+      this.strategy.scraperService === undefined ||
+      (status !== undefined && status >= 500)
+    ) {
+      return false;
+    }
+
+    try {
+      return !(await this.isCookieValid(this.cookie));
+    } catch {
+      return false;
     }
   }
 

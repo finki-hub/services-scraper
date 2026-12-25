@@ -971,6 +971,55 @@ test.each([
   },
 );
 
+test('reports a failed login and logs in again', async () => {
+  const fixture = await setupRun({ count: 0 });
+  const { isCookieHeaderValid } = await import('finki-auth');
+  vi.mocked(isCookieHeaderValid).mockResolvedValueOnce(false);
+  fixture.getChanges.mockRejectedValueOnce(secretError());
+  fixture.sleep.mockResolvedValueOnce(undefined);
+  await fixture.run();
+
+  expect(fixture.terminal()[0]).toMatchObject({
+    reason: 'login_failed',
+    status: 'error',
+  });
+  expect(fixture.errorSend).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      content: expect.stringContaining('Reason: login_failed') as unknown,
+    }),
+  );
+  expect(fixture.getCookie).toHaveBeenCalledTimes(2);
+
+  fixture.assertSafe();
+});
+
+test('does not blame the login for a server error', async () => {
+  const fixture = await setupRun({ count: 0 });
+  const { isCookieHeaderValid } = await import('finki-auth');
+  vi.mocked(isCookieHeaderValid).mockResolvedValue(false);
+  fixture.getChanges.mockRejectedValueOnce(
+    Object.assign(secretError(), { status: 503 }),
+  );
+  await fixture.run();
+
+  expect(fixture.terminal()[0]).toMatchObject({ reason: 'fetch_error' });
+  expect(isCookieHeaderValid).not.toHaveBeenCalled();
+
+  fixture.assertSafe();
+});
+
+test('keeps the fetch error when the login cannot be checked', async () => {
+  const fixture = await setupRun({ count: 0 });
+  const { isCookieHeaderValid } = await import('finki-auth');
+  vi.mocked(isCookieHeaderValid).mockRejectedValue(secretError());
+  fixture.getChanges.mockRejectedValueOnce(secretError());
+  await fixture.run();
+
+  expect(fixture.terminal()[0]).toMatchObject({ reason: 'fetch_error' });
+
+  fixture.assertSafe();
+});
+
 test('cookie validation failure includes validation time and emits one correlated terminal', async () => {
   const fixture = await setupRun({ count: 0 });
   const { isCookieHeaderValid } = await import('finki-auth');
