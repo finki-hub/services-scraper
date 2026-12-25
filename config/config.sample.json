@@ -51,6 +51,13 @@
       "name": "Магистерски",
       "enabled": false
     },
+    "doctorates": {
+      "strategy": "doctorates",
+      "link": "https://finki.ukim.mk/studii-2/vidovi-studii/doktorski-studii/",
+      "accentColor": "#5b2a86",
+      "name": "Докторски",
+      "enabled": false
+    },
     "SIC": {
       "strategy": "course",
       "link": "https://courses.finki.ukim.mk/mod/forum/search.php?id=263&words=&phrase=&notwords=&fullwords=&hfromday=1&hfrommonth=1&hfromyear=1&hfromhour=1&hfromminute=1&htoday=1&htomonth=1&htoyear=1&htohour=1&htominute=1&forumid=486&subject=&user=&perpage=10",

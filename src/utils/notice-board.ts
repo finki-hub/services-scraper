@@ -1,5 +1,6 @@
 import * as cheerio from 'cheerio';
 
+import { encodeLink } from './components.js';
 import { ERROR_MESSAGES } from './constants.js';
 import { fetchWithTimeout } from './fetch.js';
 import { HttpError } from './http-error.js';
@@ -21,11 +22,7 @@ const normalizeLink = (href: string): string | undefined => {
     url.searchParams.delete('CID');
   }
 
-  return url.href
-    .replaceAll('(', '%28')
-    .replaceAll(')', '%29')
-    .replaceAll('[', '%5B')
-    .replaceAll(']', '%5D');
+  return encodeLink(url.href);
 };
 
 export type ScheduleLink = { link: string; title: string };

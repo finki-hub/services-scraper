@@ -3,6 +3,7 @@ import {
   ContainerBuilder,
   heading,
   HeadingLevel,
+  hyperlink,
   SeparatorSpacingSize,
 } from 'discord.js';
 
@@ -20,6 +21,7 @@ type CreateThesisContainerParams = {
   people: ThesisPerson[];
   title: string;
   typeLabel: string;
+  url?: string;
 };
 
 export const createThesisContainer = ({
@@ -29,8 +31,10 @@ export const createThesisContainer = ({
   people,
   title,
   typeLabel,
+  url,
 }: CreateThesisContainerParams): ContainerBuilder => {
   const container = new ContainerBuilder();
+  const titleText = escapeDiscordText(title);
 
   if (accentColor !== undefined) {
     container.setAccentColor(accentColor);
@@ -47,7 +51,10 @@ export const createThesisContainer = ({
     )
     .addTextDisplayComponents((textDisplayComponent) =>
       textDisplayComponent.setContent(
-        heading(escapeDiscordText(title), HeadingLevel.Three),
+        heading(
+          url === undefined ? titleText : hyperlink(titleText, url),
+          HeadingLevel.Three,
+        ),
       ),
     )
     .addSeparatorComponents((separatorComponent) =>
@@ -61,10 +68,13 @@ export const createThesisContainer = ({
           ? 'Нема опис.'
           : escapeDiscordText(truncateString(content)),
       ),
-    )
-    .addSeparatorComponents((separatorComponent) =>
+    );
+
+  if (people.length > 0) {
+    container.addSeparatorComponents((separatorComponent) =>
       separatorComponent.setSpacing(SeparatorSpacingSize.Large),
     );
+  }
 
   for (const person of people) {
     const label = bold(`${person.label}:`);
