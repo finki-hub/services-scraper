@@ -38,6 +38,7 @@ export const ScraperConfigSchema = z.object({
   name: z.string().optional(),
   role: z.union([z.literal(''), z.string().regex(ROLE_ID_REGEX)]).optional(),
   strategy: z.string().min(1),
+  successDelay: z.number().int().nonnegative().optional(),
   webhook: EmptyOrUrlSchema.optional(),
 });
 

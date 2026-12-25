@@ -194,6 +194,7 @@ const setupRun = async (
     role?: string;
     sendPosts?: boolean;
     stage?: 'acquire' | 'commit' | 'delivery' | 'fetch' | undefined;
+    successDelay?: number | undefined;
     telemetryFails?: boolean;
     unknownError?: boolean;
     unserializable?: boolean;
@@ -325,6 +326,7 @@ const setupRun = async (
             link: sentinel,
             role: options.role,
             strategy: 'delivery',
+            successDelay: options.successDelay,
           },
         },
         sendPosts: options.sendPosts ?? true,
@@ -872,6 +874,19 @@ test('mentions only the configured role, also when a batch is split', async () =
     });
   }
 });
+
+test.each([
+  { expected: 123, successDelay: undefined },
+  { expected: 900, successDelay: 900 },
+])(
+  'waits $expected ms with a scraper-level successDelay of $successDelay',
+  async ({ expected, successDelay }) => {
+    const fixture = await setupRun({ count: 0, successDelay });
+    await fixture.run();
+
+    expect(fixture.sleep).toHaveBeenCalledExactlyOnceWith(expected);
+  },
+);
 
 test('allows no mentions without a configured role', async () => {
   const fixture = await setupRun({ count: 1 });
