@@ -5,6 +5,7 @@ import {
 } from '../lib/Scraper.js';
 import { ActivitiesStrategy } from '../strategies/ActivitiesStrategy.js';
 import { AnnouncementsStrategy } from '../strategies/AnnouncementsStrategy.js';
+import { CalendarStrategy } from '../strategies/CalendarStrategy.js';
 import { CourseStrategy } from '../strategies/CourseStrategy.js';
 import { DiplomasStrategy } from '../strategies/DiplomasStrategy.js';
 import { EduPageStrategy } from '../strategies/EduPageStrategy.js';
@@ -31,6 +32,8 @@ export const createStrategy = (strategyName: unknown): ScraperStrategy => {
       return new ActivitiesStrategy();
     case Strategy.Announcements:
       return new AnnouncementsStrategy();
+    case Strategy.Calendar:
+      return new CalendarStrategy();
     case Strategy.Course:
       return new CourseStrategy();
     case Strategy.Diplomas:

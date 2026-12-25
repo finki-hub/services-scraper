@@ -1,4 +1,11 @@
-import { escapeMarkdown, roleMention, TextDisplayBuilder } from 'discord.js';
+import {
+  bold,
+  escapeMarkdown,
+  roleMention,
+  TextDisplayBuilder,
+} from 'discord.js';
+
+const MAX_SECTIONS_LENGTH = 3_000;
 
 export const createMentionComponent = (roleId: string) =>
   new TextDisplayBuilder().setContent(roleMention(roleId));
@@ -23,3 +30,33 @@ export const escapeDiscordText = (text: string): string =>
       numberedList: true,
     },
   ).replaceAll(MENTION_REGEX, '@\u{200B}');
+
+// Labelled lists that fit in one message; the rest is only counted.
+export const formatSections = (
+  sections: ReadonlyArray<readonly [label: string, entries: string[]]>,
+): string => {
+  const lines: string[] = [];
+  let length = 0;
+  let hiddenCount = 0;
+
+  for (const [label, entries] of sections) {
+    let isLabelled = false;
+
+    for (const entry of entries) {
+      const next = isLabelled ? [entry] : [bold(label), entry];
+      const nextLength = next.join('\n').length + 1;
+
+      if (hiddenCount > 0 || length + nextLength > MAX_SECTIONS_LENGTH) {
+        hiddenCount += 1;
+      } else {
+        lines.push(...next);
+        length += nextLength;
+        isLabelled = true;
+      }
+    }
+  }
+
+  if (hiddenCount > 0) lines.push(`+ уште ${hiddenCount} промени`);
+
+  return lines.join('\n');
+};

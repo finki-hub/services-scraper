@@ -81,6 +81,12 @@
       "name": "Распоред за испити",
       "enabled": false
     },
+    "calendar": {
+      "strategy": "calendar",
+      "link": "https://outlook.office365.com/owa/calendar/3931573099d2478db934928588f70ab8@finki.ukim.mk/0be9ec9f88464188b3fdb0537c671ec55336488486144605736/calendar.ics",
+      "name": "Академски календар",
+      "enabled": false
+    },
     "partners": {
       "strategy": "partners",
       "link": "https://partneri.finki.ukim.mk/partners",

@@ -13,6 +13,7 @@ const ROLE_ID_REGEX = /^\d{17,20}$/u;
 export enum Strategy {
   Activities = 'activities',
   Announcements = 'announcements',
+  Calendar = 'calendar',
   Course = 'course',
   Diplomas = 'diplomas',
   EduPage = 'edupage',

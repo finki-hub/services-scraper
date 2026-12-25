@@ -9,7 +9,11 @@ import {
 
 import type { Exam } from './exam-spreadsheet.js';
 
-import { escapeDiscordText, truncateString } from './components.js';
+import {
+  escapeDiscordText,
+  formatSections,
+  truncateString,
+} from './components.js';
 
 export type ExamDiff = {
   added: Exam[];
@@ -20,7 +24,6 @@ export type ExamDiff = {
 // The slots of one subject that is still in the spreadsheet.
 type ExamChange = { added: Exam[]; isUnplaced: boolean; removed: Exam[] };
 
-const MAX_CHANGES_LENGTH = 3_000;
 const MAX_ROOMS_LENGTH = 120;
 const MAX_SUBJECT_LENGTH = 100;
 const MAX_TITLE_LENGTH = 200;
@@ -152,37 +155,12 @@ const formatChange = ({ added, isUnplaced, removed }: ExamChange): string => {
   return `- ${bold(formatText((current ?? previous)?.subject ?? '', MAX_SUBJECT_LENGTH))}: ${details}`;
 };
 
-const formatDiff = ({ added, changed, removed }: ExamDiff): string => {
-  const sections = [
+const formatDiff = ({ added, changed, removed }: ExamDiff): string =>
+  formatSections([
     ['Изменети испити', changed.map(formatChange)],
     ['Додадени испити', added.map(formatExam)],
     ['Отстранети испити', removed.map(formatExam)],
-  ] as const;
-  const lines: string[] = [];
-  let length = 0;
-  let hiddenCount = 0;
-
-  for (const [label, entries] of sections) {
-    let isLabelled = false;
-
-    for (const entry of entries) {
-      const next = isLabelled ? [entry] : [bold(label), entry];
-      const nextLength = next.join('\n').length + 1;
-
-      if (hiddenCount > 0 || length + nextLength > MAX_CHANGES_LENGTH) {
-        hiddenCount += 1;
-      } else {
-        lines.push(...next);
-        length += nextLength;
-        isLabelled = true;
-      }
-    }
-  }
-
-  if (hiddenCount > 0) lines.push(`+ уште ${hiddenCount} промени`);
-
-  return lines.join('\n');
-};
+  ]);
 
 export const createExamUpdateComponent = (
   title: string,
