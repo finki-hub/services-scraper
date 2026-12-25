@@ -211,6 +211,15 @@ describe('exam spreadsheet parsing', () => {
     expect(exams).toBeUndefined();
   });
 
+  it('ignores a stray note below the table', () => {
+    const { exams, unplaced } = parseExamSpreadsheet(
+      createWorkbook([createDay({ B3: 'Физика', B9: 'з' })]),
+    );
+
+    expect(exams).toHaveLength(1);
+    expect(unplaced).toStrictEqual(['з']);
+  });
+
   it('uses the slot length of the table for its last row', () => {
     const { exams } = parseExamSpreadsheet(
       createWorkbook([
