@@ -21,6 +21,7 @@ import {
   getSnapshot,
   markPostsSeen,
   setSnapshot,
+  setSnapshots,
 } from '../../utils/cache.js';
 import { escapeDiscordText, truncateString } from '../../utils/components.js';
 import { ERROR_MESSAGES } from '../../utils/constants.js';
@@ -64,8 +65,14 @@ const validatePaginationPage = (
   return collectionTotal ?? page.total;
 };
 
-const plainText = (html: string): string =>
+export const plainText = (html: string): string =>
   cheerio.load(html).root().text().replaceAll(/\s+/gu, ' ').trim();
+
+// Where posts really lead, for collections whose own pages are empty.
+export type ContentLinks = {
+  byTitle: ReadonlyMap<string, string>;
+  fallback: string;
+};
 
 export abstract class WordPressStrategy implements ScraperStrategy {
   public abstract collection: string;
@@ -83,19 +90,37 @@ export abstract class WordPressStrategy implements ScraperStrategy {
       context.maxPosts,
       isInitialMigration ? migrationCutoff : undefined,
     );
+    const contentLinks = await this.fetchContentLinks();
     const ids = items.map((item) => this.getId(item));
     const posts = items
       .filter(
         (item) =>
-          !seenIds.has(this.getId(item)) &&
-          (migrationCutoff === undefined || item.date_gmt > migrationCutoff),
+          (!seenIds.has(this.getId(item)) &&
+            (migrationCutoff === undefined ||
+              item.date_gmt > migrationCutoff)) ||
+          this.isReused(context.scraperId, item, contentLinks),
       )
       .toReversed()
-      .map((item) => this.getPostData(item));
+      .map((item) =>
+        this.getPostData(
+          contentLinks === undefined
+            ? item
+            : {
+                ...item,
+                link:
+                  contentLinks.byTitle.get(this.getTitle(item)) ??
+                  contentLinks.fallback,
+              },
+        ),
+      );
 
     return {
       commit: () => {
         markPostsSeen(context.scraperId, ids);
+
+        if (contentLinks !== undefined) {
+          this.saveContent(context.scraperId, items, contentLinks);
+        }
 
         if (isInitialMigration && migrationCutoff !== undefined) {
           setSnapshot(
@@ -108,6 +133,12 @@ export abstract class WordPressStrategy implements ScraperStrategy {
       itemsFound: items.length,
       posts,
     };
+  }
+
+  // Collections that return links also have their known posts announced again
+  // when the title or link changes, because those posts get reused.
+  protected fetchContentLinks(): Promise<ContentLinks | undefined> {
+    return Promise.resolve(undefined);
   }
 
   protected getPostData(item: WordPressItem): PostData {
@@ -225,7 +256,60 @@ export abstract class WordPressStrategy implements ScraperStrategy {
     return `wordpress:${this.collection}:${item.id}`;
   }
 
+  private getLinkKey(item: WordPressItem): string {
+    return `link:${this.getId(item)}`;
+  }
+
   private getTitle(item: WordPressItem): string {
     return plainText(item.title.rendered) || '?';
+  }
+
+  private getTitleKey(item: WordPressItem): string {
+    return `title:${this.getId(item)}`;
+  }
+
+  // Posts without saved content are baselined silently on commit. Links count
+  // only when both are known, so a missing one cannot cause a notification.
+  private isReused(
+    scraperId: string,
+    item: WordPressItem,
+    contentLinks: ContentLinks | undefined,
+  ): boolean {
+    if (contentLinks === undefined) return false;
+
+    const title = this.getTitle(item);
+    const savedTitle = getSnapshot(scraperId, this.getTitleKey(item));
+
+    if (savedTitle === undefined) return false;
+    if (savedTitle !== title) return true;
+
+    const link = contentLinks.byTitle.get(title);
+    const savedLink = getSnapshot(scraperId, this.getLinkKey(item)) ?? '';
+
+    return link !== undefined && savedLink !== '' && savedLink !== link;
+  }
+
+  private saveContent(
+    scraperId: string,
+    items: WordPressItem[],
+    { byTitle }: ContentLinks,
+  ): void {
+    const entries = items.flatMap((item) => {
+      const title = this.getTitle(item);
+      const titleKey = this.getTitleKey(item);
+      const linkKey = this.getLinkKey(item);
+      // While a link is missing, keep the last one known for the same title.
+      const knownLink =
+        getSnapshot(scraperId, titleKey) === title
+          ? getSnapshot(scraperId, linkKey)
+          : undefined;
+
+      return [
+        [titleKey, title],
+        [linkKey, byTitle.get(title) ?? knownLink ?? ''],
+      ] as const;
+    });
+
+    setSnapshots(scraperId, Object.fromEntries(entries));
   }
 }

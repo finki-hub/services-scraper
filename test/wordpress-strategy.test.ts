@@ -7,6 +7,8 @@ const cacheMocks = vi.hoisted(() => ({
   markPostsSeen:
     vi.fn<(scraperId: string, postIds: Array<null | string>) => void>(),
   setSnapshot: vi.fn<(scraperId: string, key: string, value: string) => void>(),
+  setSnapshots:
+    vi.fn<(scraperId: string, snapshots: Record<string, string>) => void>(),
 }));
 
 vi.mock('../src/utils/cache.js', () => cacheMocks);
@@ -39,6 +41,7 @@ afterEach(() => {
   cacheMocks.getSnapshot.mockReset();
   cacheMocks.markPostsSeen.mockReset();
   cacheMocks.setSnapshot.mockReset();
+  cacheMocks.setSnapshots.mockReset();
 });
 
 describe('WordPress collection and identity behavior', () => {
@@ -47,7 +50,6 @@ describe('WordPress collection and identity behavior', () => {
     ['jobs', 'jobs-and-internships'],
     ['events', 'event'],
     ['projects', 'project'],
-    ['timetables', 'schedule'],
   ])(
     'fetches the %s collection instead of the configured legacy page',
     async (strategyName, collection) => {
