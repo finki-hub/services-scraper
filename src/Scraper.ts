@@ -313,24 +313,24 @@ export class Scraper {
     if (pending === undefined) {
       run.phase = 'cookie_acquisition';
       if (this.cookie === undefined && this.strategy.getCookie !== undefined) {
-        const cookie = await this.strategy.getCookie();
-
-        // A site can fail to log in without an error, and would then only
-        // cause a confusing failure when its page is read.
-        if (
-          this.strategy.scraperService !== undefined &&
-          !(await this.isCookieValid(cookie))
-        ) {
-          run.reason = 'login_failed';
-          throw new Error(ERROR_MESSAGES.loginFailed);
-        }
-
-        this.cookie = cookie;
+        this.cookie = await this.strategy.getCookie();
         logger.info(`[${this.scraperName}] ${LOG_MESSAGES.fetchedCookie}`);
       }
 
       run.phase = 'fetch';
-      const strategyResult = await this.fetchStrategyResult(maxPosts);
+      let strategyResult: StrategyResult;
+
+      try {
+        strategyResult = await this.fetchStrategyResult(maxPosts);
+      } catch (error) {
+        if (await this.isLoginFailure(error)) {
+          run.reason = 'login_failed';
+          this.cookie = undefined;
+        }
+
+        throw error;
+      }
+
       this.setFetchedRunCounts(run, strategyResult);
       if (strategyResult.posts.length === 0) {
         this.commitEmptyResult(run, strategyResult.commit);
@@ -421,6 +421,26 @@ export class Scraper {
         userAgent: USER_AGENT,
       }))
     );
+  }
+
+  // A site can fail to log in without an error, which only shows when its page
+  // cannot be read.
+  private async isLoginFailure(error: unknown): Promise<boolean> {
+    const { status } = getSafeErrorDetails(error);
+
+    if (
+      this.cookie === undefined ||
+      this.strategy.scraperService === undefined ||
+      (status !== undefined && status >= 500)
+    ) {
+      return false;
+    }
+
+    try {
+      return !(await this.isCookieValid(this.cookie));
+    } catch {
+      return false;
+    }
   }
 
   // Discord rejects an invalid message on every retry. Resend its posts one by

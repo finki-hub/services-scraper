@@ -12,7 +12,6 @@ export const ERROR_MESSAGES = {
   configParseFailed: 'Failed to parse configuration file',
   fetchFailed: 'Failed to fetch',
   fetchParseFailed: 'Failed to parse fetch result',
-  loginFailed: 'Login did not produce a valid session',
   postIdsNotFound: 'Post IDs not found',
   postsNotFound: 'Posts not found',
   scraperNotFound: 'Scraper not found',

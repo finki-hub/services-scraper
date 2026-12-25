@@ -47,7 +47,7 @@ const selectNewest = (
   maxPosts: number,
 ): PageEntry[] => {
   const lastSeenIndex = entries
-    .slice(0, MAX_CATCH_UP_POSTS + 1)
+    .slice(0, MAX_CATCH_UP_POSTS)
     .findIndex(({ id }) => id !== null && seenIds.has(id));
 
   return entries.slice(0, Math.max(maxPosts, lastSeenIndex));

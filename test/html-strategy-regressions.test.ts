@@ -154,7 +154,7 @@ describe('HtmlStrategy DOM selection regressions', () => {
       'fetch',
       vi.fn<typeof fetch>().mockResolvedValue(new Response(page)),
     );
-    cacheMocks.getSeenPostIds.mockReturnValue(new Set(['140']));
+    cacheMocks.getSeenPostIds.mockReturnValue(new Set(['101']));
 
     const result = await strategy.getChanges({ ...context, maxPosts: 2 });
 
