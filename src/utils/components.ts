@@ -13,6 +13,14 @@ export const createMentionComponent = (roleId: string) =>
 export const truncateString = (str: string, maxLength = 500): string =>
   str.length > maxLength ? `${str.slice(0, maxLength - 3)}...` : str;
 
+// Brackets in an address would end a masked link early.
+export const encodeLink = (url: string): string =>
+  url
+    .replaceAll('(', '%28')
+    .replaceAll(')', '%29')
+    .replaceAll('[', '%5B')
+    .replaceAll(']', '%5D');
+
 // Matches only the @ of a Discord mention, so email addresses stay copyable.
 const MENTION_REGEX = /(?<=<)@|@(?=everyone|here)/gu;
 

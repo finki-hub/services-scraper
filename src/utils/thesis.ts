@@ -68,10 +68,13 @@ export const createThesisContainer = ({
           ? 'Нема опис.'
           : escapeDiscordText(truncateString(content)),
       ),
-    )
-    .addSeparatorComponents((separatorComponent) =>
+    );
+
+  if (people.length > 0) {
+    container.addSeparatorComponents((separatorComponent) =>
       separatorComponent.setSpacing(SeparatorSpacingSize.Large),
     );
+  }
 
   for (const person of people) {
     const label = bold(`${person.label}:`);

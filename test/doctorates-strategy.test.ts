@@ -35,6 +35,12 @@ const createPage = (content: string): string => `
     ${content}
   </section>`;
 
+const createOtherPage = (date: string): string =>
+  createPage(
+    `<table><tr><td>Факултетот објавува дека на ден ${date} во 14:00 часот, во
+    Амфитеатарот, ќе се одржи јавна одбрана. Скопје, 1.12.2026 година</td></tr></table>`,
+  );
+
 const run = async (
   html: string,
   { maxPosts = 20, status = 200 } = {},
@@ -137,13 +143,63 @@ describe('DoctoratesStrategy', () => {
   it('posts the original text of a notice worded differently', async () => {
     const posts = await run(
       createPage(
-        '<table><tr><td>Одбраната на м-р Петар Петров се одложува.</td></tr></table>',
+        '<table><tr><td>Одбраната на <a href="/files/thesis.pdf">м-р Петар Петров</a> се одложува.</td></tr></table>',
       ),
     );
 
     expect(posts).toHaveLength(1);
     expect(posts[0]).toContain('Одбраната на м-р Петар Петров се одложува.');
     expect(posts[0]).toContain(`[Соопштение](${LINK})`);
+  });
+
+  it('recognizes a past defence in a notice worded differently', async () => {
+    await expect(run(createOtherPage('25.12.2026'))).resolves.toStrictEqual([]);
+    await expect(run(createOtherPage('10.01.2027'))).resolves.toHaveLength(1);
+  });
+
+  it('posts a repeated notice once', async () => {
+    await expect(
+      run(createPage(createNotice() + createNotice())),
+    ).resolves.toHaveLength(1);
+  });
+
+  it('links the PDF safely, and the page when there is none', async () => {
+    const [post] = await run(
+      createPage(
+        createNotice({
+          place: '<a href="#">амфитеатарот</a>',
+        }).replace('/files/thesis.pdf', '/files/thesis (1).pdf?download=1'),
+      ),
+    );
+
+    expect(post).toContain(
+      '(https://example.test/files/thesis%20%281%29.pdf?download=1)',
+    );
+
+    const [postWithoutPdf] = await run(
+      createPage(createNotice().replace('/files/thesis.pdf', 'mailto:a@b.c')),
+    );
+
+    expect(postWithoutPdf).toContain(`механизам](${LINK})`);
+  });
+
+  it('reads paragraphs without spaces between them, and spaced dates', async () => {
+    const [post] = await run(
+      createPage(
+        createNotice({ date: '11. 01. 2027' }).replaceAll(/>\s+</gu, '><'),
+      ),
+    );
+
+    expect(post).toContain('Одбрана: 11.01.2027, 12:00');
+    expect(post).toContain('**Ментор:** проф. д-р Ана Анева"');
+  });
+
+  it('treats 9.00 and 09:00 as the same time', async () => {
+    await run(createPage(createNotice({ time: '9.00' })));
+
+    await expect(
+      run(createPage(createNotice({ time: '09:00' }))),
+    ).resolves.toStrictEqual([]);
   });
 
   it('accepts an empty list but not a changed layout', async () => {
