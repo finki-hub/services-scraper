@@ -51,6 +51,7 @@ export class TimetablesStrategy extends WordPressStrategy {
 
     const $ = cheerio.load(await response.text());
     const byTitle = new Map<string, string>();
+    let hasCards = false;
 
     for (const card of $('a.schedule-card[href]')) {
       const title = plainText(
@@ -58,9 +59,17 @@ export class TimetablesStrategy extends WordPressStrategy {
       );
       const link = normalizeLink($(card).attr('href') ?? '');
 
+      hasCards ||= title !== '';
+
       if (title !== '' && link !== undefined && !byTitle.has(title)) {
         byTitle.set(title, link);
       }
+    }
+
+    // The layout has probably changed. Failing sends an alert, and changes are
+    // announced once the cards can be read again.
+    if (!hasCards) {
+      throw new Error(ERROR_MESSAGES.postsNotFound);
     }
 
     return { byTitle, fallback: NOTICE_BOARD_URL };
