@@ -8,6 +8,7 @@ import { AnnouncementsStrategy } from '../strategies/AnnouncementsStrategy.js';
 import { CalendarStrategy } from '../strategies/CalendarStrategy.js';
 import { CourseStrategy } from '../strategies/CourseStrategy.js';
 import { DiplomasStrategy } from '../strategies/DiplomasStrategy.js';
+import { DoctoratesStrategy } from '../strategies/DoctoratesStrategy.js';
 import { EduPageStrategy } from '../strategies/EduPageStrategy.js';
 import { EventsStrategy } from '../strategies/EventsStrategy.js';
 import { ExampleStrategy } from '../strategies/ExampleStrategy.js';
@@ -38,6 +39,8 @@ export const createStrategy = (strategyName: unknown): ScraperStrategy => {
       return new CourseStrategy();
     case Strategy.Diplomas:
       return new DiplomasStrategy();
+    case Strategy.Doctorates:
+      return new DoctoratesStrategy();
     case Strategy.EduPage:
       return new EduPageStrategy();
     case Strategy.Events:
