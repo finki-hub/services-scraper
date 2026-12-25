@@ -19,7 +19,9 @@ type Sheet = {
   name: string;
 };
 
-const MAX_FILE_SIZE = 20_000_000;
+const MAX_UNZIPPED_SIZE = 50_000_000;
+const MAX_COLUMN = 16_384;
+const MAX_ROW = 1_048_576;
 const MINUTES_PER_DAY = 1_440;
 const DEFAULT_SLOT_MINUTES = 30;
 const HEADER_ROW = 2;
@@ -52,7 +54,9 @@ const parseReference = (
     column = column * 26 + (letter.codePointAt(0) ?? 0) - 64;
   }
 
-  return { column, row: Number(groups['row']) };
+  const row = Number(groups['row']);
+
+  return column > MAX_COLUMN || row > MAX_ROW ? undefined : { column, row };
 };
 
 const parseRange = (reference: string): Range | undefined => {
@@ -82,11 +86,22 @@ const formatMinutes = (minutes: number): string =>
   `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 
 const readSheets = (file: Uint8Array): Sheet[] => {
+  let totalSize = 0;
   const entries = unzipSync(file, {
-    filter: ({ name, originalSize }) =>
-      name.startsWith('xl/') &&
-      (name.endsWith('.xml') || name.endsWith('.rels')) &&
-      originalSize <= MAX_FILE_SIZE,
+    filter: ({ name, originalSize, size }) => {
+      const isNeeded =
+        name.startsWith('xl/') &&
+        (name.endsWith('.xml') || name.endsWith('.rels'));
+
+      // Uncompressed entries are copied using their stored size.
+      if (isNeeded) totalSize += Math.max(originalSize, size);
+
+      if (totalSize > MAX_UNZIPPED_SIZE) {
+        throw new Error('Excel workbook is too large');
+      }
+
+      return isNeeded;
+    },
   });
   const loadXml = (path: string) => {
     const entry = entries[path];
@@ -141,7 +156,7 @@ const readSheets = (file: Uint8Array): Sheet[] => {
         let text = value;
 
         if (type === 's') {
-          text = strings[Number(value)] ?? '';
+          text = value === '' ? '' : (strings[Number(value)] ?? '');
         } else if (type === 'inlineStr') {
           text = $sheet(cell).find('is t').text();
         }
@@ -242,7 +257,8 @@ const parseDaySheet = (
 
     if (start === undefined || last === undefined) return undefined;
 
-    const end = times.get(bottom + 1) ?? last + DEFAULT_SLOT_MINUTES;
+    const beforeLast = times.get(bottom - 1) ?? last - DEFAULT_SLOT_MINUTES;
+    const end = times.get(bottom + 1) ?? last + (last - beforeLast);
     const time = `${formatMinutes(start)} - ${formatMinutes(end)}`;
     const id = JSON.stringify([subject, time]);
     const exam = exams.getOrInsert(id, { date, rooms: [], subject, time });
@@ -285,7 +301,7 @@ export type ExamSpreadsheet = {
   // Undefined when any sheet has an unknown layout, since the exams missing
   // from it would look like they were removed.
   exams: Exam[] | undefined;
-  // All text, which still shows that an unknown layout has changed.
+  // All text and merged ranges, which still show that an unknown layout has changed.
   text: string;
 };
 
@@ -300,19 +316,27 @@ export const parseExamSpreadsheet = (file: Uint8Array): ExamSpreadsheet => {
       : parseListSheet(sheet);
   });
   const known = parsed.filter((sheetExams) => sheetExams !== undefined);
-  // Sorted, so that only real changes make a difference.
-  const exams = known
-    .flat()
-    .map((exam) => ({ ...exam, rooms: exam.rooms.toSorted(compareText) }))
-    .toSorted((left, right) =>
-      compareText(JSON.stringify(left), JSON.stringify(right)),
-    );
+  // Sorted and without duplicates, so that only real changes make a difference.
+  const byKey = new Map(
+    known
+      .flat()
+      .map((exam) => ({ ...exam, rooms: exam.rooms.toSorted(compareText) }))
+      .map((exam) => [JSON.stringify(exam), exam] as const)
+      .toSorted(([left], [right]) => compareText(left, right)),
+  );
+  const exams = byKey.values().toArray();
 
   return {
     exams:
       known.length === parsed.length && exams.some(({ time }) => time !== '')
         ? exams
         : undefined,
-    text: JSON.stringify(sheets.map(({ cells, name }) => [name, [...cells]])),
+    text: JSON.stringify(
+      sheets.map(({ cells, merges, name }) => [
+        name,
+        cells.entries().toArray(),
+        merges.values().toArray(),
+      ]),
+    ),
   };
 };

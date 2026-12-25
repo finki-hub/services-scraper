@@ -21,8 +21,12 @@ type SheetFixture = { cells: Cells; merges?: string[]; name: string };
 const LINK = 'https://files.sharepoint.com/:x:/g/exams';
 const TARGET = 'https://files.sharepoint.com/exams.xlsx';
 const TITLE = 'Winter exams';
+const NOTICE_BOARD_URL = 'https://finki.ukim.mk/announcements/';
 const STABLE_CHECKS = 5;
 const HIDDEN_REGEX = /\+ уште \d+ промени/u;
+
+const createCard = (link: string) =>
+  `<a class="schedule-card" href="${link}"><span class="schedule-card__heading">${TITLE}</span></a>`;
 
 const escapeXml = (text: string) => text.replaceAll('&', '&amp;');
 
@@ -100,12 +104,8 @@ const mockSite = (
   vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
     const url = input instanceof Request ? input.url : input.toString();
 
-    if (url === 'https://finki.ukim.mk/announcements/') {
-      return Promise.resolve(
-        new Response(
-          `<a class="schedule-card" href="${link}"><span class="schedule-card__heading">${TITLE}</span></a>`,
-        ),
-      );
+    if (url === NOTICE_BOARD_URL) {
+      return Promise.resolve(new Response(createCard(link)));
     }
 
     if (url === `${LINK}?download=1`) {
@@ -209,6 +209,40 @@ describe('exam spreadsheet parsing', () => {
     );
 
     expect(exams).toBeUndefined();
+  });
+
+  it('uses the slot length of the table for its last row', () => {
+    const { exams } = parseExamSpreadsheet(
+      createWorkbook([
+        createDay({ A4: 8.25 / 24, A5: 8.5 / 24, B5: 'Физика' }),
+      ]),
+    );
+
+    expect(exams?.[0]?.time).toBe('08:30 - 08:45');
+  });
+
+  it('ignores a duplicated sheet', () => {
+    const { exams } = parseExamSpreadsheet(createWorkbook([PHYSICS, PHYSICS]));
+
+    expect(exams).toHaveLength(1);
+  });
+
+  it('ignores merged ranges outside the limits of Excel', () => {
+    const { exams } = parseExamSpreadsheet(
+      createWorkbook([createDay({ B3: 'Физика' }, ['B2:ZZZZZZZZ2'])]),
+    );
+
+    expect(exams?.[0]?.rooms).toStrictEqual(['лаб. 2']);
+  });
+
+  it('notices a longer exam in an unknown layout', () => {
+    const unknown = { cells: { B7: 'Физика' }, name: 'Нов' };
+    const short = createWorkbook([{ ...unknown, merges: ['B7:B8'] }]);
+    const long = createWorkbook([{ ...unknown, merges: ['B7:B9'] }]);
+
+    expect(parseExamSpreadsheet(short).text).not.toBe(
+      parseExamSpreadsheet(long).text,
+    );
   });
 
   it('rejects a file that is not a spreadsheet', () => {
@@ -334,12 +368,60 @@ describe('exam spreadsheet downloads', () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
+  it('rejects an oversized download', async () => {
+    mockSite(new Uint8Array(10_000_001));
+
+    await expect(check(new ExamsStrategy())).rejects.toMatchObject({
+      cause: { message: 'Excel workbook is too large' },
+    });
+  });
+
+  it('keeps watching other spreadsheets when one is broken', async () => {
+    const strategy = new ExamsStrategy();
+    const brokenLink = 'https://files.sharepoint.com/:x:/g/broken';
+    const mockBoth = (sheets: SheetFixture[]) => {
+      const workingFetch = mockSite(
+        createWorkbook(sheets),
+      ).getMockImplementation();
+
+      vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+        if (input === NOTICE_BOARD_URL) {
+          return Promise.resolve(
+            new Response(createCard(brokenLink) + createCard(LINK)),
+          );
+        }
+
+        return input instanceof URL && input.href.startsWith(brokenLink)
+          ? Promise.resolve(new Response(null, { status: 404 }))
+          : (workingFetch?.(input, init) ?? Promise.reject(new Error('fetch')));
+      });
+    };
+
+    mockBoth([PHYSICS]);
+
+    await expect(check(strategy)).rejects.toThrow('Failed to fetch');
+
+    mockBoth([createDay({ B3: 'Веројатност' })]);
+
+    for (let index = 1; index < STABLE_CHECKS; index += 1) {
+      await expect(check(strategy)).rejects.toThrow('Failed to fetch');
+    }
+
+    const changed = await check(strategy);
+    changed.commit();
+
+    expect(changed.posts).toHaveLength(1);
+    await expect(check(strategy)).rejects.toThrow('Failed to fetch');
+  });
+
   it('does not send the access cookie to another site', async () => {
     const fetchMock = mockSite(createWorkbook([PHYSICS]), {
       target: 'https://elsewhere.example/login',
     });
 
-    await expect(check(new ExamsStrategy())).rejects.toThrow('302');
+    await expect(check(new ExamsStrategy())).rejects.toMatchObject({
+      cause: { status: 302 },
+    });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

@@ -28,8 +28,9 @@ const normalizeLink = (href: string): string | undefined => {
     .replaceAll(']', '%5D');
 };
 
-// Schedule links from the notice board, by title.
-export const fetchScheduleLinks = async (): Promise<Map<string, string>> => {
+export type ScheduleLink = { link: string; title: string };
+
+export const fetchScheduleLinks = async (): Promise<ScheduleLink[]> => {
   const response = await fetchWithTimeout(NOTICE_BOARD_URL);
 
   if (!response.ok) {
@@ -40,12 +41,13 @@ export const fetchScheduleLinks = async (): Promise<Map<string, string>> => {
   }
 
   const $ = cheerio.load(await response.text());
-  const links = new Map<string, string>();
+  const links: ScheduleLink[] = [];
   let hasCards = false;
 
   for (const card of $('a.schedule-card[href]')) {
     const title = $(card)
       .find('.schedule-card__heading')
+      .first()
       .text()
       .replaceAll(/\s+/gu, ' ')
       .trim();
@@ -53,8 +55,8 @@ export const fetchScheduleLinks = async (): Promise<Map<string, string>> => {
 
     hasCards ||= title !== '';
 
-    if (title !== '' && link !== undefined && !links.has(title)) {
-      links.set(title, link);
+    if (title !== '' && link !== undefined) {
+      links.push({ link, title });
     }
   }
 

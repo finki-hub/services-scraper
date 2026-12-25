@@ -20,6 +20,7 @@ export type ExamDiff = {
 const MAX_CHANGES_LENGTH = 3_000;
 const MAX_ROOMS_LENGTH = 120;
 const MAX_SUBJECT_LENGTH = 100;
+const MAX_TITLE_LENGTH = 200;
 const MAX_WHEN_LENGTH = 60;
 
 const toKey = ({ date, rooms, subject, time }: Exam): string =>
@@ -64,7 +65,7 @@ export const diffExams = (previous: Exam[], current: Exam[]): ExamDiff => {
 };
 
 const formatText = (text: string, maxLength: number): string =>
-  truncateString(escapeMarkdown(text), maxLength);
+  truncateString(escapeMarkdown(text, { maskedLink: true }), maxLength);
 
 const formatSubject = ({ subject }: Exam): string =>
   bold(formatText(subject, MAX_SUBJECT_LENGTH));
@@ -156,7 +157,10 @@ export const createExamUpdateComponent = (
     (text) =>
       text.setContent(
         heading(
-          hyperlink(escapeDiscordText(truncateString(title)), link),
+          hyperlink(
+            truncateString(escapeDiscordText(title), MAX_TITLE_LENGTH),
+            link,
+          ),
           HeadingLevel.Two,
         ),
       ),

@@ -20,6 +20,7 @@ const SNAPSHOT_KEY = 'spreadsheets';
 // Consecutive checks a change must survive, so that an edit in progress is not
 // announced piece by piece.
 const STABLE_CHECKS = 5;
+const MAX_DOWNLOAD_SIZE = 10_000_000;
 const COOKIE_REGEX = /^[^;]+/u;
 
 const SpreadsheetSchema = z.object({
@@ -49,6 +50,26 @@ const assertStatus = (response: Response, isExpected: boolean): void => {
   }
 };
 
+const readBody = async (response: Response): Promise<Uint8Array> => {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+
+  const body = response.body ?? [];
+
+  for await (const chunk of body) {
+    size += chunk.byteLength;
+
+    // Leaving the loop also cancels the download.
+    if (size > MAX_DOWNLOAD_SIZE) {
+      throw new Error('Excel workbook is too large');
+    }
+
+    chunks.push(chunk);
+  }
+
+  return new Uint8Array(Buffer.concat(chunks));
+};
+
 // A share link grants access through a cookie set on its redirect, which fetch
 // does not carry over by itself.
 const downloadSpreadsheet = async (link: string): Promise<Uint8Array> => {
@@ -75,7 +96,7 @@ const downloadSpreadsheet = async (link: string): Promise<Uint8Array> => {
   });
   assertStatus(response, response.ok);
 
-  return new Uint8Array(await response.arrayBuffer());
+  return readBody(response);
 };
 
 const readSpreadsheet = async (link: string): Promise<Spreadsheet> => {
@@ -88,6 +109,22 @@ const readSpreadsheet = async (link: string): Promise<Spreadsheet> => {
       .digest('hex'),
   };
 };
+
+const createPost = (
+  title: string,
+  link: string,
+  known: Spreadsheet,
+  current: Spreadsheet,
+): PostData => ({
+  component: createExamUpdateComponent(
+    title,
+    link,
+    known.exams === undefined || current.exams === undefined
+      ? undefined
+      : diffExams(known.exams, current.exams),
+  ),
+  id: `exams:${link}:${current.fingerprint}`,
+});
 
 /**
  * Announces changes inside the exam spreadsheets linked from the notice board.
@@ -108,39 +145,55 @@ export class ExamsStrategy implements ScraperStrategy {
     const next = new Map<string, Spreadsheet>();
     const posts: PostData[] = [];
     const links = await fetchScheduleLinks();
+    const failures: unknown[] = [];
 
-    for (const [title, link] of links) {
+    for (const { link, title } of links) {
       if (!isSpreadsheetLink(link) || next.has(link)) continue;
 
-      const current = await readSpreadsheet(link);
       const known = previous[link];
+      let current: Spreadsheet;
 
-      if (known === undefined || !this.isStableChange(link, known, current)) {
-        next.set(link, known ?? current);
+      try {
+        current = await readSpreadsheet(link);
+      } catch (error) {
+        failures.push(error);
+        if (known !== undefined) next.set(link, known);
+        continue;
+      }
+
+      if (known === undefined) {
+        this.pending.delete(link);
+        next.set(link, current);
+        continue;
+      }
+
+      if (!this.isStableChange(link, known, current)) {
+        next.set(link, known);
         continue;
       }
 
       next.set(link, current);
-      posts.push({
-        component: createExamUpdateComponent(
-          title,
-          link,
-          known.exams === undefined || current.exams === undefined
-            ? undefined
-            : diffExams(known.exams, current.exams),
-        ),
-        id: `exams:${link}:${current.fingerprint}`,
-      });
+      posts.push(createPost(title, link, known, current));
+    }
+
+    const commit = () => {
+      setSnapshot(
+        scraperId,
+        SNAPSHOT_KEY,
+        JSON.stringify(Object.fromEntries(next)),
+      );
+    };
+
+    // One broken spreadsheet must not hold back the others: their changes are
+    // sent first, and the next check reports the failure.
+    if (failures.length > 0 && posts.length === 0) {
+      commit();
+
+      throw new Error(ERROR_MESSAGES.fetchFailed, { cause: failures[0] });
     }
 
     return {
-      commit: () => {
-        setSnapshot(
-          scraperId,
-          SNAPSHOT_KEY,
-          JSON.stringify(Object.fromEntries(next)),
-        );
-      },
+      commit,
       itemsFound: next.size,
       posts,
     };
