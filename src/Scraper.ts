@@ -358,7 +358,9 @@ export class Scraper {
 
   private getNextDelay(failed: boolean): number {
     if (!failed) {
-      return getConfigProperty('successDelay');
+      return (
+        this.scraperConfig.successDelay ?? getConfigProperty('successDelay')
+      );
     }
 
     const baseDelay = getConfigProperty('errorDelay');

@@ -46,7 +46,7 @@ Start from [`config/config.sample.json`](./config/config.sample.json). `config/c
 - `webhook`: Discord delivery webhook. A scraper-level `webhook` overrides the global one; an empty value disables delivery for that scope.
 - `errorWebhook`: Global webhook for error and recovery notices. If empty, errors fall back to the scraper's normal webhook.
 - `sendPosts`: Set to `true` after configuring webhooks.
-- `maxPosts`, `successDelay`, and `errorDelay`: Optional limits and delays; defaults are in [`src/configuration/defaults.ts`](./src/configuration/defaults.ts).
+- `maxPosts`, `successDelay`, and `errorDelay`: Optional limits and delays; defaults are in [`src/configuration/defaults.ts`](./src/configuration/defaults.ts). A scraper-level `maxPosts` or `successDelay` overrides the global one.
 - `scrapers`: A map of scraper names to `{ strategy, link, enabled, ... }`. Disabled entries are never started.
 
 ## Analytics
