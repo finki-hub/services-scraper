@@ -436,6 +436,33 @@ describe('CourseStrategy', () => {
     expect(strings).toContain('/forum/post/1');
     expect(strings).toContain('Нема опис.');
   });
+
+  it.each([
+    { hasImage: true, src: 'https://courses.finki.ukim.mk/f1.png' },
+    { hasImage: false, src: '/f1.png' },
+    { hasImage: false, src: '' },
+    { hasImage: false, src: 'data:image/png;base64,AA' },
+  ])(
+    'shows the author image only for a full link: "$src"',
+    async ({ hasImage, src }) => {
+      vi.doMock(configModulePath, () => ({
+        getConfigProperty: () => {},
+      }));
+
+      const { CourseStrategy } =
+        await import('../src/strategies/CourseStrategy.js');
+      const post = new CourseStrategy().getPostData(
+        loadElement(
+          `<article><img title="Picture of Teacher" src="${src}"><h4><a>Lecture</a></h4></article>`,
+          'article',
+        ),
+      );
+      const json = JSON.stringify(post.component.toJSON());
+
+      expect(json).toContain('Lecture');
+      expect(json.includes('"accessory"')).toBe(hasImage);
+    },
+  );
 });
 
 describe('TimetablesStrategy', () => {
