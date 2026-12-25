@@ -237,14 +237,16 @@ const parseDaySheet = (
 ): Exam[] | undefined => {
   const title = sheet.cells.get(toKey(1, 1)) ?? '';
   const date = LETTER_REGEX.test(title) ? title : sheet.name;
+  const lastRow = Math.max(...times.keys());
   const exams = new Map<string, Exam>();
 
   for (const [key, subject] of sheet.cells) {
     const { column, row } = parsePosition(key);
 
-    // Skips the headers, the legend next to the table and "." placeholders.
+    // Skips the headers, text around the table and "." placeholders.
     if (
       row <= HEADER_ROW ||
+      row > lastRow ||
       !rooms.has(column) ||
       !LETTER_REGEX.test(subject)
     ) {
@@ -275,6 +277,30 @@ const parseDaySheet = (
   return exams.values().toArray();
 };
 
+// Text next to or below the table of a day, such as the legend, stray notes or
+// exams without a room.
+const getUnplaced = (
+  sheet: Sheet,
+  rooms: Map<number, string>,
+  times: Map<number, number>,
+): string[] => {
+  const lastRow = Math.max(...times.keys());
+
+  return sheet.cells
+    .entries()
+    .filter(([key, text]) => {
+      const { column, row } = parsePosition(key);
+
+      return (
+        row > HEADER_ROW &&
+        (row > lastRow || !rooms.has(column)) &&
+        LETTER_REGEX.test(text)
+      );
+    })
+    .map(([, text]) => text)
+    .toArray();
+};
+
 // A plain list of subjects, such as exams held by arrangement.
 const parseListSheet = (sheet: Sheet): Exam[] | undefined => {
   const subjects = new Set<string>();
@@ -303,17 +329,22 @@ export type ExamSpreadsheet = {
   exams: Exam[] | undefined;
   // All text and merged ranges, which still show that an unknown layout has changed.
   text: string;
+  // Text around the tables, where exams are kept until they get a room.
+  unplaced: string[];
 };
 
 export const parseExamSpreadsheet = (file: Uint8Array): ExamSpreadsheet => {
   const sheets = readSheets(file);
+  const unplaced: string[] = [];
   const parsed = sheets.map((sheet) => {
     const rooms = getRooms(sheet);
     const times = getTimes(sheet);
 
-    return rooms.size > 0 && times.size > 0
-      ? parseDaySheet(sheet, rooms, times)
-      : parseListSheet(sheet);
+    if (rooms.size === 0 || times.size === 0) return parseListSheet(sheet);
+
+    unplaced.push(...getUnplaced(sheet, rooms, times));
+
+    return parseDaySheet(sheet, rooms, times);
   });
   const known = parsed.filter((sheetExams) => sheetExams !== undefined);
   // Sorted and without duplicates, so that only real changes make a difference.
@@ -338,5 +369,6 @@ export const parseExamSpreadsheet = (file: Uint8Array): ExamSpreadsheet => {
         merges.values().toArray(),
       ]),
     ),
+    unplaced,
   };
 };
