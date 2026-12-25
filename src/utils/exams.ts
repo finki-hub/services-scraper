@@ -13,9 +13,12 @@ import { escapeDiscordText, truncateString } from './components.js';
 
 export type ExamDiff = {
   added: Exam[];
-  changed: Array<{ current: Exam; previous: Exam }>;
+  changed: ExamChange[];
   removed: Exam[];
 };
+
+// The slots of one subject that is still in the spreadsheet.
+type ExamChange = { added: Exam[]; isUnplaced: boolean; removed: Exam[] };
 
 const MAX_CHANGES_LENGTH = 3_000;
 const MAX_ROOMS_LENGTH = 120;
@@ -26,7 +29,13 @@ const MAX_WHEN_LENGTH = 60;
 const toKey = ({ date, rooms, subject, time }: Exam): string =>
   JSON.stringify([subject, date, time, rooms]);
 
-export const diffExams = (previous: Exam[], current: Exam[]): ExamDiff => {
+export const diffExams = (
+  previous: Exam[],
+  current: Exam[],
+  unplaced: string[] = [],
+): ExamDiff => {
+  const previousSubjects = new Set(previous.map(({ subject }) => subject));
+  const currentSubjects = new Set(current.map(({ subject }) => subject));
   const previousKeys = new Set(previous.map(toKey));
   const currentKeys = new Set(current.map(toKey));
   const added = Map.groupBy(
@@ -44,19 +53,18 @@ export const diffExams = (previous: Exam[], current: Exam[]): ExamDiff => {
   for (const subject of subjects) {
     const addedExams = added.get(subject) ?? [];
     const removedExams = removed.get(subject) ?? [];
-    const [currentExam] = addedExams;
-    const [previousExam] = removedExams;
+    const isUnplaced =
+      !currentSubjects.has(subject) && unplaced.includes(subject);
 
-    // Pair only when it is clear which exam became which.
-    if (
-      currentExam !== undefined &&
-      previousExam !== undefined &&
-      addedExams.length === 1 &&
-      removedExams.length === 1
-    ) {
-      diff.changed.push({ current: currentExam, previous: previousExam });
-    } else {
+    if (!previousSubjects.has(subject)) {
       diff.added.push(...addedExams);
+    } else if (isUnplaced || currentSubjects.has(subject)) {
+      diff.changed.push({
+        added: addedExams,
+        isUnplaced,
+        removed: removedExams,
+      });
+    } else {
       diff.removed.push(...removedExams);
     }
   }
@@ -73,16 +81,19 @@ const formatSubject = ({ subject }: Exam): string =>
 const formatWhen = ({ date, time }: Exam): string =>
   formatText(time === '' ? date : `${date}, ${time}`, MAX_WHEN_LENGTH);
 
-const formatExam = (exam: Exam): string => {
+const formatSlot = (exam: Exam): string => {
   const rooms =
     exam.rooms.length === 0
       ? ''
       : `, ${formatText(exam.rooms.join(', '), MAX_ROOMS_LENGTH)}`;
 
-  return `- ${formatSubject(exam)}: ${formatWhen(exam)}${rooms}`;
+  return `${formatWhen(exam)}${rooms}`;
 };
 
-const formatChange = ({
+const formatExam = (exam: Exam): string =>
+  `- ${formatSubject(exam)}: ${formatSlot(exam)}`;
+
+const formatMove = ({
   current,
   previous,
 }: {
@@ -113,7 +124,32 @@ const formatChange = ({
         ]),
   ];
 
-  return `- ${formatSubject(current)}: ${details.join('; ')}`;
+  return details.join('; ');
+};
+
+const formatChange = ({ added, isUnplaced, removed }: ExamChange): string => {
+  const [current] = added;
+  const [previous] = removed;
+  let details: string;
+
+  // Pair only when it is clear which slot became which.
+  if (
+    current !== undefined &&
+    previous !== undefined &&
+    added.length === 1 &&
+    removed.length === 1
+  ) {
+    details = formatMove({ current, previous });
+  } else if (isUnplaced) {
+    details = `~~${removed.map(formatSlot).join('; ')}~~ → надвор од табелата, без доделена просторија`;
+  } else {
+    details = [
+      ...removed.map((exam) => `отстранет термин: ${formatSlot(exam)}`),
+      ...added.map((exam) => `додаден термин: ${formatSlot(exam)}`),
+    ].join('; ');
+  }
+
+  return `- ${bold(formatText((current ?? previous)?.subject ?? '', MAX_SUBJECT_LENGTH))}: ${details}`;
 };
 
 const formatDiff = ({ added, changed, removed }: ExamDiff): string => {

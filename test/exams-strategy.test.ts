@@ -312,6 +312,50 @@ describe('exam change notifications', () => {
     expect(text).toContain('Физика');
   });
 
+  it('does not call an exam removed while it has other slots', async () => {
+    const strategy = new ExamsStrategy();
+    await runChecks(strategy, [createDay({ B3: 'Физика', E4: 'Физика' })], 1);
+    const { text } = await runChecks(
+      strategy,
+      [createDay({ B3: 'Физика' })],
+      STABLE_CHECKS,
+    );
+
+    expect(text).toContain('Изменети испити');
+    expect(text).toContain(
+      'отстранет термин: 15.01.2027 (Петок), 08:30 - 09:00, 117',
+    );
+    expect(text).not.toContain('Отстранети испити');
+  });
+
+  it('lists merged slots of an exam as one change', async () => {
+    const strategy = new ExamsStrategy();
+    await runChecks(strategy, [createDay({ B3: 'Физика', B4: 'Физика' })], 1);
+    const { text } = await runChecks(strategy, [PHYSICS], STABLE_CHECKS);
+
+    expect(text.match(/отстранет термин/gu)).toHaveLength(2);
+    expect(text).toContain(
+      'додаден термин: 15.01.2027 (Петок), 08:00 - 09:00, лаб. 2',
+    );
+    expect(text).not.toContain('Додадени испити');
+    expect(text).not.toContain('Отстранети испити');
+  });
+
+  it('notices an exam moved next to the table', async () => {
+    const strategy = new ExamsStrategy();
+    await runChecks(strategy, [PHYSICS], 1);
+    const { counts, text } = await runChecks(
+      strategy,
+      [createDay({ B5: 'Веројатност', Y3: '1 година', Y5: 'Физика' })],
+      STABLE_CHECKS + 1,
+    );
+
+    expect(counts).toStrictEqual([0, 0, 0, 0, 1, 0]);
+    expect(text).toContain('надвор од табелата, без доделена просторија');
+    expect(text).not.toContain('Отстранети испити');
+    expect(text).not.toContain('година');
+  });
+
   it('sends a general message when the layout is unknown', async () => {
     const strategy = new ExamsStrategy();
     await runChecks(strategy, [PHYSICS], 1);

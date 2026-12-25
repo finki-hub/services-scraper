@@ -29,6 +29,7 @@ const SpreadsheetSchema = z.object({
 });
 const SnapshotSchema = z.record(z.string(), SpreadsheetSchema);
 
+type CurrentSpreadsheet = Spreadsheet & { unplaced: string[] };
 type Spreadsheet = z.infer<typeof SpreadsheetSchema>;
 
 const isSpreadsheetLink = (link: string): boolean => {
@@ -99,14 +100,17 @@ const downloadSpreadsheet = async (link: string): Promise<Uint8Array> => {
   return readBody(response);
 };
 
-const readSpreadsheet = async (link: string): Promise<Spreadsheet> => {
-  const { exams, text } = parseExamSpreadsheet(await downloadSpreadsheet(link));
+const readSpreadsheet = async (link: string): Promise<CurrentSpreadsheet> => {
+  const { exams, text, unplaced } = parseExamSpreadsheet(
+    await downloadSpreadsheet(link),
+  );
 
   return {
     exams,
     fingerprint: createHash('sha256')
       .update(exams === undefined ? text : JSON.stringify(exams))
       .digest('hex'),
+    unplaced,
   };
 };
 
@@ -114,14 +118,14 @@ const createPost = (
   title: string,
   link: string,
   known: Spreadsheet,
-  current: Spreadsheet,
+  current: CurrentSpreadsheet,
 ): PostData => ({
   component: createExamUpdateComponent(
     title,
     link,
     known.exams === undefined || current.exams === undefined
       ? undefined
-      : diffExams(known.exams, current.exams),
+      : diffExams(known.exams, current.exams, current.unplaced),
   ),
   id: `exams:${link}:${current.fingerprint}`,
 });
@@ -151,7 +155,7 @@ export class ExamsStrategy implements ScraperStrategy {
       if (!isSpreadsheetLink(link) || next.has(link)) continue;
 
       const known = previous[link];
-      let current: Spreadsheet;
+      let current: CurrentSpreadsheet;
 
       try {
         current = await readSpreadsheet(link);

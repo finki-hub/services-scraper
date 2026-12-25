@@ -275,6 +275,18 @@ const parseDaySheet = (
   return exams.values().toArray();
 };
 
+// Text next to the table of a day, such as the legend or exams without a room.
+const getUnplaced = (sheet: Sheet, rooms: Map<number, string>): string[] =>
+  sheet.cells
+    .entries()
+    .filter(([key, text]) => {
+      const { column, row } = parsePosition(key);
+
+      return row > HEADER_ROW && !rooms.has(column) && LETTER_REGEX.test(text);
+    })
+    .map(([, text]) => text)
+    .toArray();
+
 // A plain list of subjects, such as exams held by arrangement.
 const parseListSheet = (sheet: Sheet): Exam[] | undefined => {
   const subjects = new Set<string>();
@@ -303,17 +315,22 @@ export type ExamSpreadsheet = {
   exams: Exam[] | undefined;
   // All text and merged ranges, which still show that an unknown layout has changed.
   text: string;
+  // Text next to the tables, where exams are kept until they get a room.
+  unplaced: string[];
 };
 
 export const parseExamSpreadsheet = (file: Uint8Array): ExamSpreadsheet => {
   const sheets = readSheets(file);
+  const unplaced: string[] = [];
   const parsed = sheets.map((sheet) => {
     const rooms = getRooms(sheet);
     const times = getTimes(sheet);
 
-    return rooms.size > 0 && times.size > 0
-      ? parseDaySheet(sheet, rooms, times)
-      : parseListSheet(sheet);
+    if (rooms.size === 0 || times.size === 0) return parseListSheet(sheet);
+
+    unplaced.push(...getUnplaced(sheet, rooms));
+
+    return parseDaySheet(sheet, rooms, times);
   });
   const known = parsed.filter((sheetExams) => sheetExams !== undefined);
   // Sorted and without duplicates, so that only real changes make a difference.
@@ -338,5 +355,6 @@ export const parseExamSpreadsheet = (file: Uint8Array): ExamSpreadsheet => {
         merges.values().toArray(),
       ]),
     ),
+    unplaced,
   };
 };
