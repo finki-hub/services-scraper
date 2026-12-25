@@ -16,6 +16,10 @@ import type { PostData } from '../lib/Post.js';
 import { escapeDiscordText, truncateString } from '../utils/components.js';
 import { HtmlStrategy } from './base/HtmlStrategy.js';
 
+// Discord rejects any other link, which would hold back every post.
+const isImageLink = (link: string): boolean =>
+  ['http:', 'https:'].includes(URL.parse(link)?.protocol ?? '');
+
 export class CourseStrategy extends HtmlStrategy {
   public idsSelector = '[title="Permanent link to this post"]';
 
@@ -39,7 +43,7 @@ export class CourseStrategy extends HtmlStrategy {
       null;
 
     const authorImage =
-      $element.find('img[title*="Picture of"]').attr('src') ?? null;
+      $element.find('img[title*="Picture of"]').attr('src') ?? '';
 
     const $authorAnchor = $element.find('div.mb-3 a');
 
@@ -74,16 +78,15 @@ export class CourseStrategy extends HtmlStrategy {
 
     const containerBuilder = new ContainerBuilder();
 
-    const component =
-      authorImage === null
-        ? containerBuilder.addTextDisplayComponents(textDisplayComponents)
-        : containerBuilder.addSectionComponents((sectionComponentBuilder) =>
-            sectionComponentBuilder
-              .setThumbnailAccessory((thumbnailBuilder) =>
-                thumbnailBuilder.setURL(authorImage),
-              )
-              .addTextDisplayComponents(textDisplayComponents),
-          );
+    const component = isImageLink(authorImage)
+      ? containerBuilder.addSectionComponents((sectionComponentBuilder) =>
+          sectionComponentBuilder
+            .setThumbnailAccessory((thumbnailBuilder) =>
+              thumbnailBuilder.setURL(authorImage),
+            )
+            .addTextDisplayComponents(textDisplayComponents),
+        )
+      : containerBuilder.addTextDisplayComponents(textDisplayComponents);
 
     return {
       component,
