@@ -17,9 +17,22 @@ export type CalendarEvents = Record<string, CalendarEvent>;
 
 const FOLDED_LINE_REGEX = /\r?\n[\t ]/gu;
 const LINE_REGEX = /\r?\n/u;
-const PROPERTY_REGEX = /^(?<name>[A-Z-]+)(?:;[^:]*)?:(?<value>.*)$/u;
-const DATE_REGEX = /^(?<year>\d{4})(?<month>\d{2})(?<day>\d{2})(?<time>T)?/u;
+const EVENT_REGEX = /^BEGIN:VEVENT\r?$/mu;
+const PROPERTY_REGEX =
+  /^(?<name>[A-Z-]+)(?:;(?:[^":]|"[^"]*")*)?:(?<value>.*)$/u;
+// The end of the event, or a reminder inside it with its own properties.
+const COMPONENT_REGEX = /^(?:BEGIN|END):/u;
+const DATE_REGEX =
+  /^(?<year>\d{4})(?<month>\d{2})(?<day>\d{2})(?:T(?<hour>\d{2})(?<minute>\d{2})\d{2}(?<utc>Z)?)?$/u;
 const ESCAPE_REGEX = /\\(?<character>[,;\\n])/giu;
+
+// The Swedish format is the ISO one.
+const dateFormat = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Europe/Skopje',
+});
+
+export const toLocalDate = (time: Date | number): string =>
+  dateFormat.format(time);
 
 export const addDays = (date: string, days: number): string => {
   // eslint-disable-next-line unicorn/prefer-temporal -- Temporal is unavailable in the supported Node runtime
@@ -34,12 +47,19 @@ const parseDate = (
 ): undefined | { date: string; isAllDay: boolean } => {
   const groups = DATE_REGEX.exec(value)?.groups;
 
-  return groups === undefined
-    ? undefined
-    : {
-        date: `${groups['year']}-${groups['month']}-${groups['day']}`,
-        isAllDay: groups['time'] === undefined,
-      };
+  if (groups === undefined) return undefined;
+
+  const { day, hour, minute, month, utc, year } = groups;
+  const date = `${year}-${month}-${day}`;
+
+  return {
+    date:
+      utc === undefined
+        ? date
+        : // eslint-disable-next-line unicorn/prefer-temporal -- Temporal is unavailable in the supported Node runtime
+          toLocalDate(new Date(`${date}T${hour}:${minute}:00Z`)),
+    isAllDay: hour === undefined,
+  };
 };
 
 const unescapeText = (text: string): string =>
@@ -54,7 +74,7 @@ const parseEvent = (block: string): [string, CalendarEvent] => {
   const properties = new Map<string, string>();
 
   for (const line of block.split(LINE_REGEX)) {
-    if (line === 'END:VEVENT') break;
+    if (COMPONENT_REGEX.test(line)) break;
 
     const groups = PROPERTY_REGEX.exec(line)?.groups;
 
@@ -82,30 +102,36 @@ const parseEvent = (block: string): [string, CalendarEvent] => {
 export const parseCalendar = (text: string): CalendarEvents => {
   const blocks = text
     .replaceAll(FOLDED_LINE_REGEX, '')
-    .split('BEGIN:VEVENT')
+    .split(EVENT_REGEX)
     .slice(1);
 
+  // An event without a name says nothing to readers.
+  const events = blocks
+    .map((block) => parseEvent(block))
+    .filter(([, { name }]) => name !== '');
+
   // An empty calendar is more likely a problem than a removal of every event.
-  if (blocks.length === 0) {
+  if (events.length === 0) {
     throw new Error('No calendar events');
   }
 
-  // An event without a name says nothing to readers.
-  return Object.fromEntries(
-    blocks
-      .map((block) => parseEvent(block))
-      .filter(([, { name }]) => name !== ''),
-  );
+  return Object.fromEntries(events);
 };
 
 export const toEventKey = ({ end, name, start }: CalendarEvent): string =>
   JSON.stringify([start, end, name]);
 
-const compareStart = (left: CalendarEvent, right: CalendarEvent): number => {
-  if (left.start < right.start) return -1;
+const compareText = (left: string, right: string): number => {
+  if (left < right) return -1;
 
-  return left.start > right.start ? 1 : 0;
+  return left > right ? 1 : 0;
 };
+
+// Keys begin with the start date.
+export const compareEvents = (
+  left: CalendarEvent,
+  right: CalendarEvent,
+): number => compareText(toEventKey(left), toEventKey(right));
 
 // Compares the events that have not ended before today. An event that was
 // deleted and created again unchanged is not a change.
@@ -119,6 +145,7 @@ export const diffCalendar = (
   const added: CalendarEvent[] = [];
   const changed: CalendarDiff['changed'] = [];
   const removed: CalendarEvent[] = [];
+  const changedIds = new Set<string>();
 
   for (const [id, event] of Object.entries(current)) {
     if (previousKeys.has(toEventKey(event))) continue;
@@ -129,13 +156,14 @@ export const diffCalendar = (
       if (event.end >= today) added.push(event);
     } else if (event.end >= today || known.end >= today) {
       changed.push({ current: event, previous: known });
+      changedIds.add(id);
     }
   }
 
   for (const [id, event] of Object.entries(previous)) {
     if (
       event.end >= today &&
-      !Object.hasOwn(current, id) &&
+      !changedIds.has(id) &&
       !currentKeys.has(toEventKey(event))
     ) {
       removed.push(event);
@@ -143,10 +171,12 @@ export const diffCalendar = (
   }
 
   return {
-    added: added.toSorted(compareStart),
-    changed: changed.toSorted((left, right) =>
-      compareStart(left.current, right.current),
+    added: added.toSorted(compareEvents),
+    changed: changed.toSorted(
+      (left, right) =>
+        compareEvents(left.current, right.current) ||
+        compareEvents(left.previous, right.previous),
     ),
-    removed: removed.toSorted(compareStart),
+    removed: removed.toSorted(compareEvents),
   };
 };

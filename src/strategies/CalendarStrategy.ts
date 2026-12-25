@@ -21,9 +21,11 @@ import {
   type CalendarEvent,
   type CalendarEvents,
   CalendarEventSchema,
+  compareEvents,
   diffCalendar,
   parseCalendar,
   toEventKey,
+  toLocalDate,
 } from '../utils/calendar.js';
 import {
   escapeDiscordText,
@@ -41,7 +43,6 @@ const STABLE_CHECKS = 5;
 const REMINDER_DAYS = 7;
 // Reminders are sent in the morning instead of at midnight.
 const REMINDER_HOUR = 9;
-const MS_PER_HOUR = 3_600_000;
 const MAX_NAME_LENGTH = 100;
 const DAY_OFF_REGEX = /^неработ/iu;
 const ICS_REGEX = /\.ics$/u;
@@ -51,11 +52,10 @@ const SnapshotSchema = z.object({
   reminded: z.array(z.string()),
 });
 
-const dateFormat = new Intl.DateTimeFormat('sv-SE', {
-  day: '2-digit',
-  month: '2-digit',
+const hourFormat = new Intl.DateTimeFormat('en-GB', {
+  hour: '2-digit',
+  hourCycle: 'h23',
   timeZone: 'Europe/Skopje',
-  year: 'numeric',
 });
 
 const formatDate = (date: string): string =>
@@ -94,10 +94,10 @@ const createPost = (
   upcoming: CalendarEvent[],
 ): PostData => {
   const text = formatSections([
+    ['Наскоро започнува', upcoming.map(formatEvent)],
     ['Изменети датуми', changed.map(formatChange)],
     ['Додадени датуми', added.map(formatEvent)],
     ['Отстранети датуми', removed.map(formatEvent)],
-    ['Наскоро започнува', upcoming.map(formatEvent)],
   ]);
 
   return {
@@ -137,7 +137,7 @@ export class CalendarStrategy implements ScraperStrategy {
     const events = parseCalendar(await response.text());
     const itemsFound = Object.keys(events).length;
     const now = Date.now();
-    const today = dateFormat.format(now);
+    const today = toLocalDate(now);
     const saved = getSnapshot(scraperId, SNAPSHOT_KEY);
     const known =
       saved === undefined ? undefined : SnapshotSchema.parse(JSON.parse(saved));
@@ -150,33 +150,38 @@ export class CalendarStrategy implements ScraperStrategy {
 
     if (!hasChanges) this.pending = undefined;
 
-    const lastDate = addDays(
-      dateFormat.format(now - REMINDER_HOUR * MS_PER_HOUR),
-      REMINDER_DAYS,
-    );
-    const upcoming = Object.values(events).filter(
-      ({ name, start }) =>
-        start >= today && start <= lastDate && !DAY_OFF_REGEX.test(name),
-    );
-    const reminded = new Set(known?.reminded);
-    // Changed events are announced with their dates already.
-    const announced = new Set(
-      [...diff.added, ...diff.changed.map(({ current }) => current)].map(
-        toEventKey,
-      ),
+    const lastDate = addDays(today, REMINDER_DAYS);
+    const upcoming = Object.values(events)
+      .filter(
+        ({ name, start }) =>
+          start >= today && start <= lastDate && !DAY_OFF_REGEX.test(name),
+      )
+      .toSorted(compareEvents);
+    // Changes are announced with their dates, and the first run is silent.
+    const reminded = new Set(
+      known === undefined
+        ? upcoming.map(toEventKey)
+        : [
+            ...known.reminded,
+            ...diff.added.map(toEventKey),
+            ...diff.changed.map(({ current }) => toEventKey(current)),
+          ],
     );
     const reminders =
-      known === undefined
-        ? []
-        : upcoming.filter((event) => {
-            const key = toEventKey(event);
-
-            return !reminded.has(key) && !announced.has(key);
-          });
+      Number(hourFormat.format(now)) >= REMINDER_HOUR
+        ? upcoming.filter((event) => !reminded.has(toEventKey(event)))
+        : [];
+    const sentKeys = new Set(reminders.map(toEventKey));
 
     return {
       commit: () => {
-        this.save(scraperId, events, upcoming);
+        this.save(
+          scraperId,
+          events,
+          upcoming
+            .map(toEventKey)
+            .filter((key) => reminded.has(key) || sentKeys.has(key)),
+        );
       },
       itemsFound,
       posts:
@@ -198,12 +203,8 @@ export class CalendarStrategy implements ScraperStrategy {
   private save(
     scraperId: string,
     events: CalendarEvents,
-    upcoming: CalendarEvent[],
+    reminded: string[],
   ): void {
-    setSnapshot(
-      scraperId,
-      SNAPSHOT_KEY,
-      JSON.stringify({ events, reminded: upcoming.map(toEventKey) }),
-    );
+    setSnapshot(scraperId, SNAPSHOT_KEY, JSON.stringify({ events, reminded }));
   }
 }

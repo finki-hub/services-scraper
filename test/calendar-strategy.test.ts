@@ -14,6 +14,8 @@ vi.mock('../src/utils/cache.js', () => ({
 
 type Entry = { end: string; id: string; name: string; start: string };
 
+const BEGIN_EVENT = 'BEGIN:VEVENT';
+const END_EVENT = 'END:VEVENT';
 const STABLE_CHECKS = 5;
 const MIDTERMS: Entry = {
   end: '20270117',
@@ -45,12 +47,12 @@ const createCalendar = (entries: Entry[]): string =>
   [
     'BEGIN:VCALENDAR',
     ...entries.flatMap(({ end, id, name, start }) => [
-      'BEGIN:VEVENT',
+      BEGIN_EVENT,
       `UID:${id}`,
       `SUMMARY:${name}`,
       `DTSTART;VALUE=DATE:${start}`,
       `DTEND;VALUE=DATE:${end}`,
-      'END:VEVENT',
+      END_EVENT,
     ]),
     'END:VCALENDAR',
   ].join('\r\n');
@@ -97,24 +99,33 @@ describe('calendar parsing', () => {
   it('reads folded and escaped text, and makes end dates inclusive', () => {
     const events = parseCalendar(
       [
-        'BEGIN:VEVENT',
+        BEGIN_EVENT,
         'UID:1',
         String.raw`SUMMARY:Упис\, летен`,
         '  семестар',
         'DTSTART;VALUE=DATE:20270201',
         'DTEND;VALUE=DATE:20270301',
-        'END:VEVENT',
-        'BEGIN:VEVENT',
+        END_EVENT,
+        BEGIN_EVENT,
         'UID:nameless',
         'SUMMARY:',
         'DTSTART;VALUE=DATE:20270201',
-        'END:VEVENT',
-        'BEGIN:VEVENT',
+        END_EVENT,
+        BEGIN_EVENT,
         'UID:2',
         'SUMMARY:Ден на ФИНКИ',
-        'DTSTART;TZID=Central European Standard Time:20270330T080000',
-        'DTEND;TZID=Central European Standard Time:20270330T083000',
-        'END:VEVENT',
+        'DESCRIPTION:BEGIN:VEVENT',
+        'DTSTART;TZID="(UTC+01:00) Skopje":20270330T080000',
+        'DTEND;TZID="(UTC+01:00) Skopje":20270330T083000',
+        'BEGIN:VALARM',
+        'SUMMARY:Потсетник',
+        'END:VALARM',
+        END_EVENT,
+        BEGIN_EVENT,
+        'UID:3',
+        'SUMMARY:Доцна',
+        'DTSTART:20270108T233000Z',
+        END_EVENT,
       ].join('\r\n'),
     );
 
@@ -125,6 +136,7 @@ describe('calendar parsing', () => {
         start: '2027-02-01',
       },
       2: { end: '2027-03-30', name: 'Ден на ФИНКИ', start: '2027-03-30' },
+      3: { end: '2027-01-09', name: 'Доцна', start: '2027-01-09' },
     });
   });
 
@@ -132,11 +144,16 @@ describe('calendar parsing', () => {
     expect(() => parseCalendar(createCalendar([]))).toThrow(
       'No calendar events',
     );
+    expect(() =>
+      parseCalendar(createCalendar([{ ...EXAMS, name: '' }])),
+    ).toThrow('No calendar events');
   });
 });
 
 describe('calendar notifications', () => {
   it('records the calendar silently', async () => {
+    vi.setSystemTime('2027-01-05T12:00:00Z');
+
     await expect(
       runChecks(new CalendarStrategy(), CALENDAR),
     ).resolves.toStrictEqual([]);
@@ -175,6 +192,52 @@ describe('calendar notifications', () => {
     await expect(
       runChecks(strategy, [DAY_OFF, { ...MIDTERMS, id: 'again' }, EXAMS]),
     ).resolves.toStrictEqual([]);
+  });
+
+  it('announces a removal when another event takes over its ID', async () => {
+    const strategy = new CalendarStrategy();
+    await runChecks(strategy, CALENDAR, 1);
+    const messages = await runChecks(strategy, [
+      PAST,
+      DAY_OFF,
+      { ...EXAMS, id: MIDTERMS.id },
+    ]);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('Отстранети датуми');
+    expect(messages[0]).toContain('Колоквиумска недела');
+    expect(messages[0]).not.toContain('Прва испитна сесија');
+  });
+
+  it('waits for the morning with an overdue reminder', async () => {
+    await runChecks(new CalendarStrategy(), CALENDAR, 1);
+    vi.setSystemTime('2027-01-05T02:00:00Z');
+
+    await expect(
+      runChecks(new CalendarStrategy(), CALENDAR),
+    ).resolves.toStrictEqual([]);
+
+    vi.setSystemTime('2027-01-05T08:30:00Z');
+
+    await expect(
+      runChecks(new CalendarStrategy(), CALENDAR),
+    ).resolves.toHaveLength(1);
+  });
+
+  it('does not remind in the morning about dates announced that night', async () => {
+    const strategy = new CalendarStrategy();
+    await runChecks(strategy, CALENDAR, 1);
+    vi.setSystemTime('2027-01-01T02:00:00Z');
+    const calendar = [
+      ...CALENDAR,
+      { end: '20270109', id: 'new', name: 'Упис', start: '20270108' },
+    ];
+
+    await expect(runChecks(strategy, calendar)).resolves.toHaveLength(1);
+
+    vi.setSystemTime('2027-01-01T10:00:00Z');
+
+    await expect(runChecks(strategy, calendar)).resolves.toStrictEqual([]);
   });
 
   it('ignores an undone edit', async () => {
@@ -216,6 +279,7 @@ describe('calendar notifications', () => {
   });
 
   it('does not remind about days off', async () => {
+    vi.setSystemTime('2026-12-20T12:00:00Z');
     await runChecks(new CalendarStrategy(), CALENDAR, 1);
     vi.setSystemTime('2026-12-30T12:00:00Z');
 
