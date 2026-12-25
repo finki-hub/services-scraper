@@ -35,9 +35,11 @@ const createBoard = (title: string, link: string) => `
     <span class="schedule-card__cta-text">Open</span>
   </a>`;
 
+const UNRELATED_BOARD = createBoard('Live map', 'https://map.example/');
+
 const getScheduleChanges = async (
   title: string,
-  board = '',
+  board = UNRELATED_BOARD,
   boardStatus = 200,
 ) => {
   vi.spyOn(globalThis, 'fetch').mockImplementation((input) =>
@@ -177,7 +179,7 @@ describe('schedule links', () => {
   });
 
   it.each([
-    ['missing', ''],
+    ['missing', UNRELATED_BOARD],
     ['a placeholder', createBoard(OLD_TITLE, '#')],
   ])(
     'stays silent while a link is %s and when it returns',
@@ -209,6 +211,15 @@ describe('schedule links', () => {
 
     expect(renamed.posts).toHaveLength(1);
     expect(linked.posts).toStrictEqual([]);
+  });
+
+  it.each([
+    ['has no cards', '<main></main>'],
+    ['has cards without headings', '<a class="schedule-card" href="/x">X</a>'],
+  ])('fails the run when the notice board %s', async (_reason, board) => {
+    await expect(getScheduleChanges(OLD_TITLE, board)).rejects.toThrow(
+      'Posts not found',
+    );
   });
 
   it('fails the run when the notice board is unavailable', async () => {
