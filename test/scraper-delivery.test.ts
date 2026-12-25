@@ -787,7 +787,8 @@ test('partial failure resumes at the failed batch without refetching', async () 
   expect(fixture.send).toHaveBeenCalledTimes(3);
   expect(fixture.getChanges).toHaveBeenCalledOnce();
   expect(fixture.getCookie).toHaveBeenCalledOnce();
-  expect(isCookieHeaderValid).not.toHaveBeenCalled();
+  // Only right after the login.
+  expect(isCookieHeaderValid).toHaveBeenCalledOnce();
   expect(fixture.send.mock.calls[1]).toStrictEqual(fixture.send.mock.calls[2]);
   expect(fixture.terminal()[1]).toMatchObject({
     attempted: 4,
@@ -909,7 +910,8 @@ test('commit failure retry is commit-only and later polling fetches fresh change
   expect(fixture.commit).toHaveBeenCalledTimes(2);
   expect(fixture.getChanges).toHaveBeenCalledOnce();
   expect(fixture.getCookie).toHaveBeenCalledOnce();
-  expect(isCookieHeaderValid).not.toHaveBeenCalled();
+  // Only right after the login.
+  expect(isCookieHeaderValid).toHaveBeenCalledOnce();
 
   vi.mocked(isCookieHeaderValid).mockResolvedValue(true);
   await fixture.run();
@@ -971,10 +973,35 @@ test.each([
   },
 );
 
+test('reports a login without a valid session and logs in again', async () => {
+  const fixture = await setupRun({ count: 0 });
+  const { isCookieHeaderValid } = await import('finki-auth');
+  vi.mocked(isCookieHeaderValid).mockResolvedValueOnce(false);
+  fixture.sleep.mockResolvedValueOnce(undefined);
+  await fixture.run();
+
+  expect(fixture.terminal()[0]).toMatchObject({
+    phase: 'cookie_acquisition',
+    reason: 'login_failed',
+    status: 'error',
+  });
+  expect(fixture.errorSend).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      content: expect.stringContaining('Reason: login_failed') as unknown,
+    }),
+  );
+  expect(fixture.getCookie).toHaveBeenCalledTimes(2);
+  expect(fixture.getChanges).toHaveBeenCalledOnce();
+
+  fixture.assertSafe();
+});
+
 test('cookie validation failure includes validation time and emits one correlated terminal', async () => {
   const fixture = await setupRun({ count: 0 });
   const { isCookieHeaderValid } = await import('finki-auth');
-  vi.mocked(isCookieHeaderValid).mockRejectedValue(secretError());
+  vi.mocked(isCookieHeaderValid)
+    .mockResolvedValueOnce(true)
+    .mockRejectedValue(secretError());
   let clock = 0;
   vi.spyOn(performance, 'now').mockImplementation(() => {
     clock += 10;

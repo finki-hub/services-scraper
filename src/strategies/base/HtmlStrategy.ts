@@ -24,6 +24,8 @@ import { HttpError } from '../../utils/http-error.js';
 import { logger } from '../../utils/logger.js';
 
 const BASELINE_SNAPSHOT_KEY = 'html-page-baseline';
+// How far down a page to look for the last seen post after a long outage.
+const MAX_CATCH_UP_POSTS = 100;
 
 type PageEntry = {
   element: Element;
@@ -35,6 +37,20 @@ type PostSelection = {
   isBaseline: boolean;
   posts: PageEntry[];
   total: number;
+};
+
+// Newest posts first. When all of them are new, older ones may have been missed,
+// so everything above the last seen post is included.
+const selectNewest = (
+  entries: PageEntry[],
+  seenIds: Set<string>,
+  maxPosts: number,
+): PageEntry[] => {
+  const lastSeenIndex = entries
+    .slice(0, MAX_CATCH_UP_POSTS + 1)
+    .findIndex(({ id }) => id !== null && seenIds.has(id));
+
+  return entries.slice(0, Math.max(maxPosts, lastSeenIndex));
 };
 
 export abstract class HtmlStrategy implements ScraperStrategy {
@@ -161,7 +177,9 @@ export abstract class HtmlStrategy implements ScraperStrategy {
     seenIds: Set<string>,
     { maxPosts, scraperId }: StrategyContext,
   ): PostSelection {
-    const checked = this.newestFirst ? entries.slice(0, maxPosts) : entries;
+    const checked = this.newestFirst
+      ? selectNewest(entries, seenIds, maxPosts)
+      : entries;
     const missingIds = checked.filter(({ id }) => id === null).length;
 
     if (missingIds === checked.length) {

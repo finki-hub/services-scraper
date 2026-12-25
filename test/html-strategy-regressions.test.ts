@@ -123,6 +123,44 @@ describe('HtmlStrategy DOM selection regressions', () => {
     ]);
   });
 
+  it.each([
+    { expected: ['4', '3', '2', '1'], name: 'catches up', seen: ['5', '6'] },
+    { expected: ['2', '1'], name: 'keeps the cap', seen: ['unrelated'] },
+    { expected: ['1'], name: 'stays within the cap', seen: ['2'] },
+  ])('$name when the last seen post is $seen', async ({ expected, seen }) => {
+    const { strategy } = await setupHtmlStrategy('article');
+    const page = Array.from(
+      { length: 6 },
+      (_, index) => `<article data-id="${index + 1}">post</article>`,
+    ).join('');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue(new Response(page)),
+    );
+    cacheMocks.getSeenPostIds.mockReturnValue(new Set(seen));
+
+    const result = await strategy.getChanges({ ...context, maxPosts: 2 });
+
+    expect(result.posts.map(({ id }) => id)).toStrictEqual(expected);
+  });
+
+  it('does not search the whole page for the last seen post', async () => {
+    const { strategy } = await setupHtmlStrategy('article');
+    const page = Array.from(
+      { length: 150 },
+      (_, index) => `<article data-id="${index + 1}">post</article>`,
+    ).join('');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue(new Response(page)),
+    );
+    cacheMocks.getSeenPostIds.mockReturnValue(new Set(['140']));
+
+    const result = await strategy.getChanges({ ...context, maxPosts: 2 });
+
+    expect(result.posts).toHaveLength(2);
+  });
+
   it('throws when no matched post has an ID', async () => {
     const { strategy } = await setupHtmlStrategy('<article>post</article>');
     cacheMocks.getSeenPostIds.mockReturnValue(new Set());

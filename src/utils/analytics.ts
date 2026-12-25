@@ -69,6 +69,7 @@ export type RunReason =
   | 'disabled'
   | 'empty'
   | 'fetch_error'
+  | 'login_failed'
   | 'missing_webhook'
   | 'skipped';
 
