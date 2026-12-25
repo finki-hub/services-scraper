@@ -121,10 +121,10 @@ describe('schedule links', () => {
   it('links to the schedule from the notice board', async () => {
     const result = await getScheduleChanges(
       'First &amp; second',
-      createBoard('First &amp; second', `${NEW_LINK}?CID=abc&amp;id=(1)`),
+      createBoard('First &amp; second', `${NEW_LINK}?q=a%20b&amp;id=(1)`),
     );
 
-    expect(result.text).toContain(`${NEW_LINK}?id=%281%29`);
+    expect(result.text).toContain(`${NEW_LINK}?q=a%20b&id=%281%29`);
     expect(result.text).not.toContain('/schedule/reused/');
     expect(fetch).toHaveBeenCalledWith(
       'https://finki.ukim.mk/wp-json/wp/v2/schedule?per_page=20&offset=0&_embed=1',
@@ -134,6 +134,8 @@ describe('schedule links', () => {
 
   it.each([
     ['no card matches', createBoard(OLD_TITLE, OLD_LINK)],
+    ['the link is blank', createBoard(NEW_TITLE, ' ')],
+    ['the link is a placeholder', createBoard(NEW_TITLE, '#')],
     [
       'the link is unsafe',
       createBoard(NEW_TITLE, 'ftp://files.example/second'),
@@ -159,18 +161,39 @@ describe('schedule links', () => {
     expect(replaced.text).toContain(NEW_LINK);
   });
 
-  it('stays silent while a link is missing and when it returns', async () => {
-    const board = createBoard(OLD_TITLE, OLD_LINK);
-    const initial = await getScheduleChanges(OLD_TITLE, board);
+  it('ignores a changed SharePoint correlation ID', async () => {
+    const file = 'https://files.sharepoint.com/schedule';
+    const initial = await getScheduleChanges(
+      OLD_TITLE,
+      createBoard(OLD_TITLE, `${file}?CID=1`),
+    );
     initial.commit();
-    const missing = await getScheduleChanges(OLD_TITLE);
-    missing.commit();
-    const returned = await getScheduleChanges(OLD_TITLE, board);
+    const relinked = await getScheduleChanges(
+      OLD_TITLE,
+      createBoard(OLD_TITLE, `${file}?CID=2`),
+    );
 
-    expect(missing.posts).toStrictEqual([]);
-    expect(returned.posts).toStrictEqual([]);
-    expect(cache.snapshots.get(`link:${POST_ID}`)).toBe(OLD_LINK);
+    expect(relinked.posts).toStrictEqual([]);
   });
+
+  it.each([
+    ['missing', ''],
+    ['a placeholder', createBoard(OLD_TITLE, '#')],
+  ])(
+    'stays silent while a link is %s and when it returns',
+    async (_state, unlinkedBoard) => {
+      const board = createBoard(OLD_TITLE, OLD_LINK);
+      const initial = await getScheduleChanges(OLD_TITLE, board);
+      initial.commit();
+      const missing = await getScheduleChanges(OLD_TITLE, unlinkedBoard);
+      missing.commit();
+      const returned = await getScheduleChanges(OLD_TITLE, board);
+
+      expect(missing.posts).toStrictEqual([]);
+      expect(returned.posts).toStrictEqual([]);
+      expect(cache.snapshots.get(`link:${POST_ID}`)).toBe(OLD_LINK);
+    },
+  );
 
   it('does not repeat a renamed post when its link appears later', async () => {
     cache.seen.add(POST_ID);

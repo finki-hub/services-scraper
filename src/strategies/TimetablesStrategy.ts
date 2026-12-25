@@ -12,14 +12,19 @@ import {
 const NOTICE_BOARD_URL = 'https://finki.ukim.mk/announcements/';
 
 const normalizeLink = (href: string): string | undefined => {
+  // Placeholders would otherwise resolve to the notice board itself.
+  if (href.trim() === '' || href.trimStart().startsWith('#')) return undefined;
+
   const url = URL.parse(href, NOTICE_BOARD_URL);
 
   if (url === null || !['http:', 'https:'].includes(url.protocol)) {
     return undefined;
   }
 
-  // SharePoint's per-share correlation ID; the same file can have several.
-  url.searchParams.delete('CID');
+  // A correlation ID; links to the same file can have different ones.
+  if (url.hostname.endsWith('.sharepoint.com')) {
+    url.searchParams.delete('CID');
+  }
 
   return url.href
     .replaceAll('(', '%28')
