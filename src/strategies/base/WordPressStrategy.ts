@@ -65,7 +65,7 @@ const validatePaginationPage = (
   return collectionTotal ?? page.total;
 };
 
-export const plainText = (html: string): string =>
+const plainText = (html: string): string =>
   cheerio.load(html).root().text().replaceAll(/\s+/gu, ' ').trim();
 
 // Where posts really lead, for collections whose own pages are empty.

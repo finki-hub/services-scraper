@@ -75,6 +75,12 @@
       "name": "Распореди",
       "enabled": false
     },
+    "exams": {
+      "strategy": "exams",
+      "link": "https://finki.ukim.mk/announcements/",
+      "name": "Распоред за испити",
+      "enabled": false
+    },
     "partners": {
       "strategy": "partners",
       "link": "https://partneri.finki.ukim.mk/partners",
