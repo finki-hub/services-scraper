@@ -59,7 +59,8 @@ export class CourseStrategy extends HtmlStrategy {
       $element.find('div.post-content-container').html() ?? '',
       COURSES_URL,
     );
-    const content = text === '' ? 'Нема опис.' : text;
+    // A section holds at most three texts.
+    const content = [text, links].filter((part) => part !== '').join('\n\n');
 
     const title = escapeDiscordText(
       truncateString($element.find('h4 > a:last-of-type').text().trim() || '?'),
@@ -76,10 +77,7 @@ export class CourseStrategy extends HtmlStrategy {
           ? heading(title, HeadingLevel.Three)
           : heading(hyperlink(title, link), HeadingLevel.Three),
       ),
-      new TextDisplayBuilder().setContent(
-        // A section holds at most three texts.
-        links === '' ? content : `${content}\n\n${links}`,
-      ),
+      ...(content === '' ? [] : [new TextDisplayBuilder().setContent(content)]),
     ];
 
     const containerBuilder = new ContainerBuilder();

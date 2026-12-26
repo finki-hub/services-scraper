@@ -2,7 +2,7 @@ import * as cheerio from 'cheerio';
 import { hyperlink } from 'discord.js';
 
 import {
-  cutText,
+  cutWords,
   encodeLink,
   escapeDiscordText,
   truncateString,
@@ -217,7 +217,7 @@ const formatText = (
     const link = place % 2 === 1 ? links[Number(part)] : undefined;
     const visible = link?.label ?? part;
     const remaining = MAX_VISIBLE_LENGTH - visibleLength;
-    const next = formatPart(cutText(part, remaining), link);
+    const next = formatPart(cutWords(part, remaining), link);
     const isTooLong = formatted.length + next.length > MAX_TEXT_LENGTH;
 
     if (isTooLong || visible.length > remaining) {

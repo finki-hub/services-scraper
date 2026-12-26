@@ -9,6 +9,8 @@ import {
 
 import { escapeDiscordText, truncateString } from './components.js';
 
+const MAX_CONTENT_LENGTH = 1_000;
+
 export type ThesisPerson = {
   label: string;
   name: string;
@@ -22,6 +24,12 @@ type CreateThesisContainerParams = {
   title: string;
   typeLabel: string;
   url?: string;
+};
+
+const formatPerson = ({ label, name }: ThesisPerson): string => {
+  const term = bold(`${label}:`);
+
+  return `${term} ${escapeDiscordText(name)}`;
 };
 
 export const createThesisContainer = ({
@@ -56,34 +64,32 @@ export const createThesisContainer = ({
           HeadingLevel.Three,
         ),
       ),
-    )
-    .addSeparatorComponents((separatorComponent) =>
-      separatorComponent
-        .setSpacing(SeparatorSpacingSize.Small)
-        .setDivider(false),
-    )
-    .addTextDisplayComponents((textDisplayComponent) =>
-      textDisplayComponent.setContent(
-        content === '?'
-          ? 'Нема опис.'
-          : escapeDiscordText(truncateString(content)),
-      ),
     );
 
-  if (people.length > 0) {
-    container.addSeparatorComponents((separatorComponent) =>
-      separatorComponent.setSpacing(SeparatorSpacingSize.Large),
-    );
+  if (content !== '') {
+    container
+      .addSeparatorComponents((separatorComponent) =>
+        separatorComponent
+          .setSpacing(SeparatorSpacingSize.Small)
+          .setDivider(false),
+      )
+      .addTextDisplayComponents((textDisplayComponent) =>
+        textDisplayComponent.setContent(
+          escapeDiscordText(truncateString(content, MAX_CONTENT_LENGTH)),
+        ),
+      );
   }
 
-  for (const person of people) {
-    const label = bold(`${person.label}:`);
+  if (people.length > 0) {
+    const lines = people.map((person) => formatPerson(person));
 
-    container.addTextDisplayComponents((textDisplayComponent) =>
-      textDisplayComponent.setContent(
-        `${label} ${escapeDiscordText(person.name)}`,
-      ),
-    );
+    container
+      .addSeparatorComponents((separatorComponent) =>
+        separatorComponent.setSpacing(SeparatorSpacingSize.Large),
+      )
+      .addTextDisplayComponents((textDisplayComponent) =>
+        textDisplayComponent.setContent(lines.join('\n')),
+      );
   }
 
   return container;

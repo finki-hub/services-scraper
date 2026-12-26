@@ -11,7 +11,7 @@ import type {
 } from '../lib/Scraper.js';
 
 import { getSeenPostIds, markPostsSeen } from '../utils/cache.js';
-import { toLocalDate } from '../utils/calendar.js';
+import { formatCountdown, toLocalDate } from '../utils/calendar.js';
 import { encodeLink, truncateString } from '../utils/components.js';
 import { ERROR_MESSAGES } from '../utils/constants.js';
 import { fetchWithTimeout } from '../utils/fetch.js';
@@ -137,11 +137,13 @@ const createPost = (
   }
 
   const day = date.split('-').toReversed().join('.');
+  const countdown = formatCountdown(date, time);
+  const slot = countdown === undefined ? time : `${time} (${countdown})`;
 
   return {
     component: createThesisContainer({
       ...shared,
-      content: `Одбрана: ${day}, ${time}, ${place}`,
+      content: `Одбрана: ${day}, ${slot}, ${place}`,
       identity: truncateString(candidate, 100),
       people: [{ label: 'Ментор', name: truncateString(mentor, 200) }],
       title: truncateString(title),

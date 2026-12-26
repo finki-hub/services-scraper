@@ -23,6 +23,7 @@ import {
   CalendarEventSchema,
   compareEvents,
   diffCalendar,
+  formatCountdown,
   parseCalendar,
   toEventKey,
   toLocalDate,
@@ -72,6 +73,11 @@ const formatName = ({ name }: CalendarEvent): string =>
 const formatEvent = (event: CalendarEvent): string =>
   `- ${formatName(event)}: ${formatDates(event)}`;
 
+const formatUpcoming = (event: CalendarEvent): string =>
+  [formatEvent(event), formatCountdown(event.start)]
+    .filter((part) => part !== undefined)
+    .join(' · ');
+
 const formatChange = ({
   current,
   previous,
@@ -94,7 +100,7 @@ const createPost = (
   upcoming: CalendarEvent[],
 ): PostData => {
   const text = formatSections([
-    ['Наскоро започнува', upcoming.map(formatEvent)],
+    ['Наскоро започнува', upcoming.map(formatUpcoming)],
     ['Изменети датуми', changed.map(formatChange)],
     ['Додадени датуми', added.map(formatEvent)],
     ['Отстранети датуми', removed.map(formatEvent)],

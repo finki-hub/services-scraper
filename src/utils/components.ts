@@ -6,6 +6,9 @@ import {
 } from 'discord.js';
 
 const MAX_SECTIONS_LENGTH = 3_000;
+const MAX_WORD_LENGTH = 40;
+const LAST_WORD_REGEX = /\s\S*$/u;
+const WHITESPACE_REGEX = /\s/u;
 
 export const createMentionComponent = (roleId: string) =>
   new TextDisplayBuilder().setContent(roleMention(roleId));
@@ -17,8 +20,21 @@ export const cutText = (text: string, length: number): string => {
   return cut.isWellFormed() ? cut : cut.slice(0, -1);
 };
 
+// Cuts between words, unless a word is too long for that.
+export const cutWords = (text: string, length: number): string => {
+  if (text.length <= length) return text;
+
+  const cut = cutText(text, length);
+  const end = cut.search(LAST_WORD_REGEX);
+  const isWhole = WHITESPACE_REGEX.test(text.charAt(cut.length));
+
+  return isWhole || end <= 0 || cut.length - end > MAX_WORD_LENGTH
+    ? cut
+    : cut.slice(0, end);
+};
+
 export const truncateString = (str: string, maxLength = 500): string =>
-  str.length > maxLength ? `${cutText(str, maxLength - 3)}...` : str;
+  str.length > maxLength ? `${cutWords(str, maxLength - 3).trimEnd()}...` : str;
 
 // Brackets and backslashes in an address would break a masked link.
 export const encodeLink = (url: string): string =>
@@ -32,14 +48,10 @@ export const encodeLink = (url: string): string =>
 // Matches only the @ of a Discord mention, so email addresses stay copyable.
 const MENTION_REGEX = /(?<=<)@|@(?=everyone|here)/gu;
 
+// A masked link needs square brackets, so round ones are harmless.
 export const escapeDiscordText = (text: string): string =>
   escapeMarkdown(
-    text
-      .replaceAll('\\', '＼')
-      .replaceAll('[', '［')
-      .replaceAll(']', '］')
-      .replaceAll('(', '（')
-      .replaceAll(')', '）'),
+    text.replaceAll('\\', '＼').replaceAll('[', '［').replaceAll(']', '］'),
     {
       bulletedList: true,
       heading: true,

@@ -35,8 +35,7 @@ export class MastersStrategy extends HtmlStrategy {
     $element: Cheerio<Element>,
     accentColor?: number,
   ): PostData {
-    const content =
-      $element.find('.card-body > p').first().text().trim() || '?';
+    const content = $element.find('.card-body > p').first().text().trim();
 
     return {
       component: this.createThesis($element, {

@@ -34,6 +34,31 @@ const dateFormat = new Intl.DateTimeFormat('sv-SE', {
 export const toLocalDate = (time: Date | number): string =>
   dateFormat.format(time);
 
+const timeFormat = new Intl.DateTimeFormat('sv-SE', {
+  dateStyle: 'short',
+  timeStyle: 'medium',
+  timeZone: 'Europe/Skopje',
+});
+
+// How far away a local date and time is, which Discord keeps up to date.
+export const formatCountdown = (
+  date: string,
+  time = '00:00',
+): string | undefined => {
+  // eslint-disable-next-line unicorn/prefer-temporal -- Temporal is unavailable in the supported Node runtime
+  const utcTime = Date.parse(`${date}T${time}:00Z`);
+
+  if (Number.isNaN(utcTime)) return undefined;
+
+  // eslint-disable-next-line unicorn/prefer-temporal -- Temporal is unavailable in the supported Node runtime
+  const localTime = Date.parse(
+    `${timeFormat.format(utcTime).replace(' ', 'T')}Z`,
+  );
+  const seconds = (utcTime - (localTime - utcTime)) / 1_000;
+
+  return `<t:${seconds}:R>`;
+};
+
 export const addDays = (date: string, days: number): string => {
   // eslint-disable-next-line unicorn/prefer-temporal -- Temporal is unavailable in the supported Node runtime
   const result = new Date(`${date}T00:00:00Z`);

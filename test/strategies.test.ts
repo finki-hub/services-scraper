@@ -406,6 +406,8 @@ describe('ActivitiesStrategy', () => {
   });
 });
 
+const PEOPLE_REGEX = /^\*\*Ментор:\*\* Mentor Name\n\*\*Член 1:/mu;
+
 describe('CourseStrategy', () => {
   it('uses fallbacks when optional author link, image, and content are missing', async () => {
     vi.doMock(configModulePath, () => ({
@@ -434,7 +436,7 @@ describe('CourseStrategy', () => {
     expect(strings).toContain('Teacher Name');
     expect(strings).toContain('Lecture announcement');
     expect(strings).toContain('/forum/post/1');
-    expect(strings).toContain('Нема опис.');
+    expect(strings).not.toContain('Нема опис.');
   });
 
   it('keeps the lines and links of a post', async () => {
@@ -583,7 +585,7 @@ describe('DiplomasStrategy and MastersStrategy', () => {
     );
     expect(strings).toContain('Diploma Topic');
     expect(strings).toContain('Diploma abstract');
-    expect(strings).toContain('Ментор:');
+    expect(strings).toMatch(PEOPLE_REGEX);
     expect(strings).toContain('Mentor Name');
   });
 
@@ -635,7 +637,7 @@ describe('DiplomasStrategy and MastersStrategy', () => {
 
     expect(coloredJson.accent_color).toBe(0x31_31_83);
     expect(strings).toContain('Master Topic');
-    expect(strings).toContain('Нема опис.');
+    expect(strings).not.toContain('Нема опис.');
     expect(strings).toContain('Претседател:');
     expect(strings).toContain('President Name');
     expect(strings).toContain('Член:');

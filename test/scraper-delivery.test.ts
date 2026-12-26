@@ -287,6 +287,7 @@ const setupRun = async (
     },
   }));
   vi.doMock('discord.js', () => ({
+    ComponentType: { Container: 17 },
     MessageFlagsBitField: { Flags: { IsComponentsV2: 32_768 } },
     WebhookClient: class {
       public send = send;
@@ -394,6 +395,9 @@ test('forwards the configured accent color into the strategy context', async () 
 
   expect(fixture.getChanges).toHaveBeenCalledWith(
     expect.objectContaining({ accentColor }),
+  );
+  expect(JSON.stringify(fixture.send.mock.calls)).toContain(
+    `"accent_color":${accentColor}`,
   );
 });
 

@@ -1,4 +1,8 @@
-import type { APIMessageTopLevelComponent, JSONEncodable } from 'discord.js';
+import {
+  type APIMessageTopLevelComponent,
+  ComponentType,
+  type JSONEncodable,
+} from 'discord.js';
 
 export const MAX_COMPONENTS_PER_MESSAGE = 40;
 export const MAX_POSTS_PER_MESSAGE = 4;
@@ -56,6 +60,35 @@ const countTextLength = (value: unknown): number => {
       )
     : ownLength;
 };
+
+/**
+ * Gives a post the configured color, unless it has one of its own.
+ *
+ * @param post - The post component builder.
+ * @param accentColor - The color from the configuration.
+ * @returns The post with its color.
+ */
+export const withAccentColor = (
+  post: JSONEncodable<APIMessageTopLevelComponent>,
+  accentColor: number | undefined,
+): JSONEncodable<APIMessageTopLevelComponent> => ({
+  toJSON: () => {
+    const component = post.toJSON();
+
+    if (
+      accentColor === undefined ||
+      component.type !== ComponentType.Container
+    ) {
+      return component;
+    }
+
+    return {
+      ...component,
+      // eslint-disable-next-line camelcase -- The name in Discord's API
+      accent_color: component.accent_color ?? accentColor,
+    };
+  },
+});
 
 type PreparedPost = {
   component: APIMessageTopLevelComponent;
