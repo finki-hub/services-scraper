@@ -9,6 +9,7 @@ import {
 
 const LINK = 'https://finki.edupage.org';
 const MAX_MESSAGE_TEXT_LENGTH = 4_000;
+const MENTION_LENGTH = 25;
 const WORST_CASE_NAME = '**Предмет** _'.repeat(100);
 const WORST_CASE_LIST = Array.from(
   { length: 50 },
@@ -35,6 +36,9 @@ const card = (
   weeks: '1',
   ...overrides,
 });
+
+// Text without spaces is cut at its full length.
+const fill = (start: string): string => start.padEnd(200, 'ш');
 
 const renderChanges = (cardDiff: CardDiff): string =>
   JSON.stringify(
@@ -93,7 +97,18 @@ describe('createTimetableUpdateComponent', () => {
 
     expect(content).toContain('Изменети часови');
     expect(content).toContain(
-      '**Math** (1г-СЕИС): Ден: ~~Понеделник~~ → Среда; Простории: ~~Амфи 2.1~~ → Б 3.2',
+      '**Math** (1г-СЕИС), 08:00 - 08:45: Ден: ~~Понеделник~~ → Среда; Простории: ~~Амфи 2.1~~ → Б 3.2',
+    );
+  });
+
+  it('tells which lesson changed by its day and time', () => {
+    const content = renderChanges({
+      added: [card('*9', 'Math', { classrooms: ['Б 3.2'] })],
+      removed: [card('*1', 'Math')],
+    });
+
+    expect(content).toContain(
+      '**Math** (1г-СЕИС), Понеделник, 08:00 - 08:45: Простории: ~~Амфи 2.1~~ → Б 3.2',
     );
   });
 
@@ -255,40 +270,88 @@ describe('createTimetableUpdateComponent formatting and limits', () => {
     expect(content).not.toContain('Изменети часови');
   });
 
-  it('stays within Discord text and component limits in the worst case', () => {
-    const longName = WORST_CASE_NAME;
+  it('counts the changes that do not fit in the message', () => {
     const removed = Array.from({ length: 15 }, (_, index) =>
-      card(`*${index}`, `${longName}${index}`, {
-        classes: WORST_CASE_LIST,
-        classrooms: WORST_CASE_LIST,
-        teachers: WORST_CASE_LIST,
+      card(`*${index}`, fill(`${index}`), {
+        classes: [fill('г')],
+        day: fill('д'),
+        period: fill('ч'),
+        teachers: [fill('а')],
       }),
     );
-    const added = removed.map((lesson, index) => ({
-      ...lesson,
-      cardId: `*${index + 100}`,
-      classrooms: WORST_CASE_CLASSROOMS,
-      day: 'Петок',
-      durationPeriods: '3',
-      period: longName,
-      teachers: WORST_CASE_TEACHERS,
-      weeks: longName,
-    }));
     const component = createTimetableUpdateComponent({
       activatedTimetable: {
         dateFrom: '2026-10-04',
         isNew: true,
-        name: longName,
+        name: fill('р'),
       },
-      cardDiff: { added: [...added, ...removed.slice(0, 1)], removed },
+      cardDiff: {
+        added: removed.map((lesson, index) => ({
+          ...lesson,
+          cardId: `*${index + 100}`,
+          teachers: [fill('б')],
+        })),
+        removed,
+      },
       link: `${LINK}/${'x'.repeat(200)}`,
-      publishedTimetables: Array.from({ length: 30 }, () => ({
+      publishedTimetables: Array.from({ length: 3 }, () => ({
         dateFrom: '2026-10-04',
-        name: longName,
+        name: fill('р'),
       })),
     }).toJSON();
+    const content = JSON.stringify(component);
+    const listedCount = content.split('Наставници: ').length - 1;
 
-    expect(getTextLength(component)).toBeLessThan(MAX_MESSAGE_TEXT_LENGTH);
-    expect(component.components).toHaveLength(6);
+    expect(getTextLength(component)).toBeLessThan(
+      MAX_MESSAGE_TEXT_LENGTH - MENTION_LENGTH,
+    );
+    expect(listedCount).toBeGreaterThan(5);
+    expect(content).toContain(`+ уште ${15 - listedCount} промени`);
   });
+
+  it.each([
+    {
+      change: 'a new time',
+      overrides: { day: 'Петок', period: WORST_CASE_NAME },
+    },
+    { change: 'the same time', overrides: {} },
+  ])(
+    'stays within Discord limits in the worst case with $change',
+    ({ overrides }) => {
+      const longName = WORST_CASE_NAME;
+      const removed = Array.from({ length: 15 }, (_, index) =>
+        card(`*${index}`, `${longName}${index}`, {
+          classes: WORST_CASE_LIST,
+          classrooms: WORST_CASE_LIST,
+          period: `${WORST_CASE_NAME}!`,
+          teachers: WORST_CASE_LIST,
+        }),
+      );
+      const added = removed.map((lesson, index) => ({
+        ...lesson,
+        cardId: `*${index + 100}`,
+        classrooms: WORST_CASE_CLASSROOMS,
+        durationPeriods: '3',
+        teachers: WORST_CASE_TEACHERS,
+        weeks: longName,
+        ...overrides,
+      }));
+      const component = createTimetableUpdateComponent({
+        activatedTimetable: {
+          dateFrom: '2026-10-04',
+          isNew: true,
+          name: longName,
+        },
+        cardDiff: { added: [...added, ...removed.slice(0, 1)], removed },
+        link: `${LINK}/${'x'.repeat(200)}`,
+        publishedTimetables: Array.from({ length: 30 }, () => ({
+          dateFrom: '2026-10-04',
+          name: longName,
+        })),
+      }).toJSON();
+
+      expect(getTextLength(component)).toBeLessThan(MAX_MESSAGE_TEXT_LENGTH);
+      expect(component.components).toHaveLength(6);
+    },
+  );
 });

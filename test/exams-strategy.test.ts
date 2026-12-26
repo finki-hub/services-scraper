@@ -268,6 +268,18 @@ describe('exam change notifications', () => {
     expect(counts).toStrictEqual([0, 0, 0, 0, 0, 0, 0]);
   });
 
+  it('shows the room of an exam that only changes its time', async () => {
+    const strategy = new ExamsStrategy();
+    await runChecks(strategy, [PHYSICS], 1);
+    const { text } = await runChecks(
+      strategy,
+      [createDay({ B4: 'Физика' })],
+      7,
+    );
+
+    expect(text).toContain('08:30 - 09:00; простории: лаб. 2');
+  });
+
   it('announces a change once, after it has settled', async () => {
     const strategy = new ExamsStrategy();
     await runChecks(strategy, [PHYSICS], 1);
