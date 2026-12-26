@@ -13,6 +13,7 @@
     "announcements": {
       "strategy": "announcements",
       "link": "https://finki.ukim.mk/wp-json/wp/v2/announcement",
+      "accentColor": "#3498db",
       "name": "Огласна табла",
       "role": "1333926602739810427",
       "webhook": "",
@@ -21,6 +22,7 @@
     "jobs": {
       "strategy": "jobs",
       "link": "https://finki.ukim.mk/wp-json/wp/v2/jobs-and-internships",
+      "accentColor": "#2ecc71",
       "name": "Огласи",
       "webhook": "",
       "enabled": true
@@ -28,12 +30,14 @@
     "events": {
       "strategy": "events",
       "link": "https://finki.ukim.mk/wp-json/wp/v2/event",
+      "accentColor": "#f1c40f",
       "name": "Настани",
       "enabled": false
     },
     "projects": {
       "strategy": "projects",
       "link": "https://finki.ukim.mk/wp-json/wp/v2/project",
+      "accentColor": "#95a5a6",
       "name": "Проекти",
       "enabled": false
     },
@@ -69,6 +73,7 @@
     "SIC": {
       "strategy": "course",
       "link": "https://courses.finki.ukim.mk/mod/forum/search.php?id=263&words=&phrase=&notwords=&fullwords=&hfromday=1&hfrommonth=1&hfromyear=1&hfromhour=1&hfromminute=1&htoday=1&htomonth=1&htoyear=1&htohour=1&htominute=1&forumid=486&subject=&user=&perpage=10",
+      "accentColor": "#e91e63",
       "name": "Студентски информативен центар",
       "enabled": true
     },
@@ -81,6 +86,7 @@
     "new-courses": {
       "strategy": "new-courses",
       "link": "https://courses.finki.ukim.mk/course/index.php?categoryid=7",
+      "accentColor": "#95a5a6",
       "name": "Нови курсеви",
       "successDelay": 3600000,
       "enabled": false
@@ -94,24 +100,28 @@
     "timetables": {
       "strategy": "timetables",
       "link": "https://finki.ukim.mk/wp-json/wp/v2/schedule",
+      "accentColor": "#1abc9c",
       "name": "Распореди",
       "enabled": false
     },
     "exams": {
       "strategy": "exams",
       "link": "https://finki.ukim.mk/announcements/",
-      "name": "Распоред за испити",
+      "accentColor": "#e74c3c",
+      "name": "Промени во распоредот за испити",
       "enabled": false
     },
     "calendar": {
       "strategy": "calendar",
       "link": "https://outlook.office365.com/owa/calendar/3931573099d2478db934928588f70ab8@finki.ukim.mk/0be9ec9f88464188b3fdb0537c671ec55336488486144605736/calendar.ics",
+      "accentColor": "#e67e22",
       "name": "Академски календар",
       "enabled": false
     },
     "partners": {
       "strategy": "partners",
       "link": "https://partneri.finki.ukim.mk/partners",
+      "accentColor": "#2ecc71",
       "name": "Партнери",
       "maxPosts": 200,
       "enabled": true
@@ -119,7 +129,8 @@
     "edupage": {
       "strategy": "edupage",
       "link": "https://finki.edupage.org",
-      "name": "Распоред EduPage",
+      "accentColor": "#1abc9c",
+      "name": "Промени во распоредот",
       "enabled": false
     }
   }
