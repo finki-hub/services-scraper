@@ -27,8 +27,9 @@ const BASELINE_SNAPSHOT_KEY = 'courses-baseline';
 const SEMESTER_REGEX = /^\d{4}-\d{2} /u;
 // The next semester is prepared while the current one is still in use.
 const CHECKED_SEMESTERS = 2;
-const MAX_COURSES = 1_000;
-const MAX_NAME_LENGTH = 150;
+// Lists are split into pages of 20 by default.
+const PAGE_SIZE = 1_000;
+const MAX_NAME_LENGTH = 300;
 const MAX_LIST_LENGTH = 3_000;
 
 type Course = { id: string; name: string; url: string };
@@ -37,8 +38,10 @@ type Semester = { id: number; name: string; url: string };
 const normalize = (text: string): string =>
   text.replaceAll(/\s+/gu, ' ').trim();
 
-const fetchPage = async (url: string): Promise<cheerio.CheerioAPI> => {
-  const response = await fetchWithTimeout(url);
+const fetchCategory = async (link: string): Promise<cheerio.CheerioAPI> => {
+  const url = new URL(link);
+  url.searchParams.set('perpage', String(PAGE_SIZE));
+  const response = await fetchWithTimeout(url.href);
 
   if (!response.ok) {
     throw new HttpError(
@@ -51,7 +54,7 @@ const fetchPage = async (url: string): Promise<cheerio.CheerioAPI> => {
 };
 
 const fetchSemesters = async (link: string): Promise<Semester[]> => {
-  const $ = await fetchPage(link);
+  const $ = await fetchCategory(link);
 
   return $('.categoryname a[href]')
     .map((_, element) => {
@@ -70,9 +73,7 @@ const fetchSemesters = async (link: string): Promise<Semester[]> => {
 };
 
 const fetchCourses = async (semester: Semester): Promise<Course[]> => {
-  const url = new URL(semester.url);
-  url.searchParams.set('perpage', String(MAX_COURSES));
-  const $ = await fetchPage(url.href);
+  const $ = await fetchCategory(semester.url);
 
   return $('.coursebox[data-courseid]')
     .map((_, element) => {

@@ -40,9 +40,11 @@ const SITE: Record<string, Courses> = {
 
 const createPage = (site: Record<string, Courses>, url: URL): string => {
   const id = Number(url.searchParams.get('categoryid'));
+  const pageSize = Number(url.searchParams.get('perpage') ?? 20);
 
   if (id === 7) {
     return Object.keys(site)
+      .slice(0, pageSize)
       .map(
         (name) =>
           `<h3 class="categoryname"><a href="${BASE}/index.php?categoryid=${CATEGORY_IDS[name]}">${name}</a></h3>`,
@@ -53,6 +55,7 @@ const createPage = (site: Record<string, Courses>, url: URL): string => {
   const name = Object.keys(site).find((key) => CATEGORY_IDS[key] === id) ?? '';
 
   return Object.entries(site[name] ?? {})
+    .slice(0, pageSize)
     .map(
       ([courseId, courseName]) =>
         `<div class="coursebox" data-courseid="${courseId}"><div class="coursename"><a href="${BASE}/view.php?id=${courseId}">${courseName}</a></div></div>`,
