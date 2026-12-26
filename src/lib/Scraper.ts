@@ -22,6 +22,7 @@ export enum Strategy {
   Example = 'example',
   Exams = 'exams',
   Jobs = 'jobs',
+  MasterDefences = 'master-defences',
   Masters = 'masters',
   NewCourses = 'new-courses',
   Partners = 'partners',

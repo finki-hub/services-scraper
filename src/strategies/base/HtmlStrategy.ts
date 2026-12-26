@@ -133,7 +133,7 @@ export abstract class HtmlStrategy implements ScraperStrategy {
     };
   }
 
-  private async fetchHtml(context: StrategyContext): Promise<string> {
+  protected async fetchHtml(context: StrategyContext): Promise<string> {
     const requestInit = this.getRequestInit(context.cookie);
 
     let response: Response;
@@ -158,7 +158,7 @@ export abstract class HtmlStrategy implements ScraperStrategy {
     }
   }
 
-  private getPostsFromDom($: CheerioAPI): Element[] {
+  protected getPostsFromDom($: CheerioAPI): Element[] {
     const posts = $(this.postsSelector)
       .filter((_, element): element is Element =>
         ['script', 'style', 'tag'].includes(element.type),
