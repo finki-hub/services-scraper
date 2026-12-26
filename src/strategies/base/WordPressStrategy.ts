@@ -97,7 +97,7 @@ export abstract class WordPressStrategy implements ScraperStrategy {
     );
     const contentLinks = await this.fetchContentLinks();
     const ids = items.map((item) => this.getId(item));
-    const posts = items
+    const newItems = items
       .filter(
         (item) =>
           (!seenIds.has(this.getId(item)) &&
@@ -105,19 +105,22 @@ export abstract class WordPressStrategy implements ScraperStrategy {
               item.date_gmt > migrationCutoff)) ||
           this.isReused(context.scraperId, item, contentLinks),
       )
-      .toReversed()
-      .map((item) =>
-        this.getPostData(
-          contentLinks === undefined
-            ? item
-            : {
-                ...item,
-                link:
-                  contentLinks.byTitle.get(this.getTitle(item)) ??
-                  contentLinks.fallback,
-              },
-        ),
-      );
+      .toReversed();
+    const details =
+      newItems.length > 0 ? await this.fetchDetails(newItems) : undefined;
+    const posts = newItems.map((item) =>
+      this.getPostData(
+        contentLinks === undefined
+          ? item
+          : {
+              ...item,
+              link:
+                contentLinks.byTitle.get(this.getTitle(item)) ??
+                contentLinks.fallback,
+            },
+        details?.get(item.id),
+      ),
+    );
 
     return {
       commit: () => {
@@ -146,15 +149,25 @@ export abstract class WordPressStrategy implements ScraperStrategy {
     return Promise.resolve(undefined);
   }
 
-  protected getPostData(item: WordPressItem): PostData {
+  // A line shown under the title, by post ID, for collections with facts that
+  // are not part of the content.
+  protected fetchDetails(
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Used by collections with details
+    _items: readonly WordPressItem[],
+  ): Promise<ReadonlyMap<number, string>> {
+    return Promise.resolve(new Map());
+  }
+
+  protected getPostData(item: WordPressItem, detail?: string): PostData {
     const title = escapeDiscordText(
       truncateString(this.getTitle(item), MAX_TITLE_LENGTH),
     );
+    const titleText = this.includeContent
+      ? heading(hyperlink(title, item.link), HeadingLevel.Three)
+      : heading(hyperlink(title, item.link), HeadingLevel.Two);
     const textDisplayComponents = [
       new TextDisplayBuilder().setContent(
-        this.includeContent
-          ? heading(hyperlink(title, item.link), HeadingLevel.Three)
-          : heading(hyperlink(title, item.link), HeadingLevel.Two),
+        detail === undefined ? titleText : `${titleText}\n${detail}`,
       ),
     ];
 
