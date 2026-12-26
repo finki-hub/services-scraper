@@ -70,6 +70,13 @@
       "name": "Дизајн на интеракцијата човек-компјутер",
       "enabled": false
     },
+    "new-courses": {
+      "strategy": "new-courses",
+      "link": "https://courses.finki.ukim.mk/course/index.php?categoryid=7",
+      "name": "Нови курсеви",
+      "successDelay": 3600000,
+      "enabled": false
+    },
     "bnp-activities": {
       "strategy": "activities",
       "link": "https://courses.finki.ukim.mk/course/view.php?id=2839",
