@@ -19,6 +19,10 @@ import { HtmlStrategy } from './base/HtmlStrategy.js';
 
 const COURSES_URL = 'https://courses.finki.ukim.mk';
 
+const MAX_TEXT_LENGTH = 1_000;
+// The picture of an author without one of their own.
+const DEFAULT_IMAGE_REGEX = /\/core\/(?:\d+\/)?u\/f\d/u;
+
 // Discord rejects any other link, which would hold back every post.
 const isImageLink = (link: string): boolean =>
   ['http:', 'https:'].includes(URL.parse(link)?.protocol ?? '');
@@ -58,6 +62,7 @@ export class CourseStrategy extends HtmlStrategy {
     const { links, text } = formatHtmlContent(
       $element.find('div.post-content-container').html() ?? '',
       COURSES_URL,
+      { maxLength: MAX_TEXT_LENGTH, moreUrl: link ?? undefined },
     );
     // A section holds at most three texts.
     const content = [text, links].filter((part) => part !== '').join('\n\n');
@@ -82,15 +87,16 @@ export class CourseStrategy extends HtmlStrategy {
 
     const containerBuilder = new ContainerBuilder();
 
-    const component = isImageLink(authorImage)
-      ? containerBuilder.addSectionComponents((sectionComponentBuilder) =>
-          sectionComponentBuilder
-            .setThumbnailAccessory((thumbnailBuilder) =>
-              thumbnailBuilder.setURL(authorImage),
-            )
-            .addTextDisplayComponents(textDisplayComponents),
-        )
-      : containerBuilder.addTextDisplayComponents(textDisplayComponents);
+    const component =
+      isImageLink(authorImage) && !DEFAULT_IMAGE_REGEX.test(authorImage)
+        ? containerBuilder.addSectionComponents((sectionComponentBuilder) =>
+            sectionComponentBuilder
+              .setThumbnailAccessory((thumbnailBuilder) =>
+                thumbnailBuilder.setURL(authorImage),
+              )
+              .addTextDisplayComponents(textDisplayComponents),
+          )
+        : containerBuilder.addTextDisplayComponents(textDisplayComponents);
 
     return {
       component,

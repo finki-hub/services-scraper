@@ -8,9 +8,10 @@ import {
   truncateString,
 } from './components.js';
 
-const MAX_VISIBLE_LENGTH = 500;
-// Addresses count towards Discord's limit of 4,000 characters per message.
-const MAX_TEXT_LENGTH = 1_500;
+const DEFAULT_MAX_LENGTH = 500;
+// Addresses are not visible, but count towards Discord's limit of 4,000
+// characters per message.
+const MAX_ADDRESSES_LENGTH = 1_000;
 const MAX_LINKS_LENGTH = 800;
 const MAX_LABEL_LENGTH = 80;
 const BLOCK_SELECTOR =
@@ -28,15 +29,28 @@ const MARKER_REGEX = /[␞␟␤]|&#(?:x0*24(?:1e|1f|24)|0*92(?:46|47|52));?/giu
 const LINK_REGEX = /␟(?<index>\d+)␟/u;
 const ITEM_START_REGEX = /␞[\s␞␤]+/gu;
 const EMPTY_ITEM_REGEX = /(?:^|\n)-$/u;
+// Says nothing about the document it links to.
+const VAGUE_LABEL_REGEX =
+  /^(?:here|link|кликнете тука|линк|линкот|овде|следниот линк|тука)$/iu;
+const TITLE_END_REGEX = /[!.:]$/u;
 const LINE_START_REGEX = /^(?:>|-#)/u;
 
 export type HtmlContent = {
-  // Documents, and links that are missing from the text.
+  // Links that are missing from the text, or that it does not describe.
   links: string;
   text: string;
 };
 
-type Link = { label: string; url: URL };
+type HtmlContentOptions = {
+  // How much of the text is shown.
+  maxLength?: number;
+  // The address of the whole post, for text that is cut.
+  moreUrl?: string | undefined;
+  // The title of the post, which its text may repeat.
+  title?: string;
+};
+
+type Link = { isPlain?: boolean; label: string; url: URL };
 
 const parseUrl = (href: string, base: string): undefined | URL => {
   if (href.trim() === '' || href.trimStart().startsWith('#')) return undefined;
@@ -117,7 +131,12 @@ const formatLinks = (links: Link[]): string => {
           url: link.url,
         })}`
       : `🔗 ${formatLink({
-          label: truncateString(link.label, MAX_LABEL_LENGTH),
+          label: truncateString(
+            VAGUE_LABEL_REGEX.test(link.label)
+              ? getLabel('', link.url)
+              : link.label,
+            MAX_LABEL_LENGTH,
+          ),
           url: link.url,
         })}`;
 
@@ -201,14 +220,35 @@ const formatLines = (text: string): string =>
     .map((line) => formatLine(line))
     .join('\n');
 
-const formatPart = (text: string, link: Link | undefined): string =>
-  link === undefined ? formatLines(text) : formatLink(link);
+const formatPart = (text: string, link: Link | undefined): string => {
+  if (link === undefined) return formatLines(text);
+
+  return link.isPlain === true
+    ? escapeDiscordText(link.label)
+    : formatLink(link);
+};
+
+const normalizeTitle = (title: string): string =>
+  collapse(title).replace(TITLE_END_REGEX, '').toLowerCase();
+
+const removeTitle = (text: string, title: string): string => {
+  const [firstLine = '', ...lines] = text.split('\n');
+
+  return title !== '' && normalizeTitle(firstLine) === normalizeTitle(title)
+    ? lines.join('\n')
+    : text;
+};
 
 const formatText = (
   text: string,
   links: Link[],
+  { maxLength = DEFAULT_MAX_LENGTH, moreUrl }: HtmlContentOptions,
 ): { formatted: string; shown: Set<string> } => {
   const shown = new Set<string>();
+  const ending =
+    moreUrl === undefined
+      ? '...'
+      : `... ${hyperlink('Прочитај повеќе', encodeLink(moreUrl))}`;
   let formatted = '';
   let visibleLength = 0;
 
@@ -216,9 +256,10 @@ const formatText = (
   for (const [place, part] of text.split(LINK_REGEX).entries()) {
     const link = place % 2 === 1 ? links[Number(part)] : undefined;
     const visible = link?.label ?? part;
-    const remaining = MAX_VISIBLE_LENGTH - visibleLength;
+    const remaining = maxLength - visibleLength;
     const next = formatPart(cutWords(part, remaining), link);
-    const isTooLong = formatted.length + next.length > MAX_TEXT_LENGTH;
+    const isTooLong =
+      formatted.length + next.length > maxLength + MAX_ADDRESSES_LENGTH;
 
     if (isTooLong || visible.length > remaining) {
       // A link is shown whole or not at all.
@@ -227,7 +268,7 @@ const formatText = (
       // A list item without text would leave only its bullet.
       const trimmed = formatted.trimEnd().replace(EMPTY_ITEM_REGEX, '');
 
-      return { formatted: trimmed === '' ? '' : `${trimmed}...`, shown };
+      return { formatted: trimmed === '' ? '' : `${trimmed}${ending}`, shown };
     }
 
     if (link !== undefined) shown.add(link.url.href);
@@ -238,19 +279,48 @@ const formatText = (
   return { formatted, shown };
 };
 
-// Converts the HTML of a post to Discord text that keeps its lines and links.
-export const formatHtmlContent = (html: string, base: string): HtmlContent => {
-  const { links, tableLinks, text } = readContent(html, base);
-  const { formatted, shown } = formatText(text, links);
-  const allLinks = [...links, ...tableLinks];
+// Documents whose file name says more than their label in the text.
+const findVagueDocuments = (links: Link[]): Link[] => {
+  const described = new Set(
+    links
+      .filter(({ label }) => !VAGUE_LABEL_REGEX.test(label))
+      .map(({ url }) => url.href),
+  );
 
-  // Documents come first, so that other links cannot push them out.
+  return links.filter(
+    (link) => isDocument(link) && !described.has(link.url.href),
+  );
+};
+
+// Converts the HTML of a post to Discord text that keeps its lines and links.
+export const formatHtmlContent = (
+  html: string,
+  base: string,
+  options: HtmlContentOptions = {},
+): HtmlContent => {
+  const { links, tableLinks, text } = readContent(html, base);
+  const vague = findVagueDocuments(links);
+  // They come first, so that other links cannot push them out.
+  const vagueList = formatLinks(vague);
+
+  for (const link of vague) {
+    link.isPlain = vagueList.includes(`(${encodeLink(link.url.href)})`);
+  }
+
+  const { formatted, shown } = formatText(
+    removeTitle(text, options.title ?? ''),
+    links,
+    options,
+  );
+  const missing = [...links, ...tableLinks].filter(
+    ({ url }) => !shown.has(url.href),
+  );
+
   return {
     links: formatLinks([
-      ...allLinks.filter((link) => isDocument(link)),
-      ...allLinks.filter(
-        (link) => !isDocument(link) && !shown.has(link.url.href),
-      ),
+      ...vague.filter(({ isPlain }) => isPlain),
+      ...missing.filter((link) => isDocument(link)),
+      ...missing.filter((link) => !isDocument(link)),
     ]),
     text: formatted,
   };

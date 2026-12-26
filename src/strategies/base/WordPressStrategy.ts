@@ -84,6 +84,8 @@ export abstract class WordPressStrategy implements ScraperStrategy {
 
   public includeContent = true;
 
+  public maxTextLength = 500;
+
   public async getChanges(context: StrategyContext): Promise<StrategyResult> {
     const seenIds = getSeenPostIds(context.scraperId);
     const savedCutoff = getSnapshot(context.scraperId, MIGRATION_SNAPSHOT_KEY);
@@ -175,6 +177,11 @@ export abstract class WordPressStrategy implements ScraperStrategy {
       const { links, text } = formatHtmlContent(
         item.content?.rendered ?? '',
         item.link,
+        {
+          maxLength: this.maxTextLength,
+          moreUrl: item.link,
+          title: this.getTitle(item),
+        },
       );
       textDisplayComponents.push(
         ...[text, links]

@@ -455,17 +455,25 @@ describe('CourseStrategy', () => {
     const strings = collectStrings(post.component.toJSON()).join('\n');
 
     expect(strings).toContain(
-      'Прв ред\nТука е [листата](https://courses.finki.ukim.mk/pluginfile.php/1/lista.pdf).\n\n📄 [lista.pdf]',
+      'Прв ред\nТука е [листата](https://courses.finki.ukim.mk/pluginfile.php/1/lista.pdf).',
     );
   });
 
   it.each([
     { hasImage: true, src: 'https://courses.finki.ukim.mk/f1.png' },
+    {
+      hasImage: true,
+      src: 'https://courses.finki.ukim.mk/pluginfile.php/149/user/icon/classic/f1?rev=1',
+    },
+    {
+      hasImage: false,
+      src: 'https://courses.finki.ukim.mk/theme/image.php/classic/core/1791540335/u/f1',
+    },
     { hasImage: false, src: '/f1.png' },
     { hasImage: false, src: '' },
     { hasImage: false, src: 'data:image/png;base64,AA' },
   ])(
-    'shows the author image only for a full link: "$src"',
+    'shows the author image only for their own picture with a full link: "$src"',
     async ({ hasImage, src }) => {
       vi.doMock(configModulePath, () => ({
         getConfigProperty: () => {},
