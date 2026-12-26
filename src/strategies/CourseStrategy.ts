@@ -14,7 +14,10 @@ import type { CheerioElement as Element } from '../lib/Html.js';
 import type { PostData } from '../lib/Post.js';
 
 import { escapeDiscordText, truncateString } from '../utils/components.js';
+import { formatHtmlContent } from '../utils/html-content.js';
 import { HtmlStrategy } from './base/HtmlStrategy.js';
+
+const COURSES_URL = 'https://courses.finki.ukim.mk';
 
 // Discord rejects any other link, which would hold back every post.
 const isImageLink = (link: string): boolean =>
@@ -52,7 +55,11 @@ export class CourseStrategy extends HtmlStrategy {
     );
     const authorLink = $authorAnchor.attr('href') ?? null;
 
-    const content = $element.find('div.post-content-container').text().trim();
+    const { links, text } = formatHtmlContent(
+      $element.find('div.post-content-container').html() ?? '',
+      COURSES_URL,
+    );
+    const content = text === '' ? 'Нема опис.' : text;
 
     const title = escapeDiscordText(
       truncateString($element.find('h4 > a:last-of-type').text().trim() || '?'),
@@ -70,9 +77,8 @@ export class CourseStrategy extends HtmlStrategy {
           : heading(hyperlink(title, link), HeadingLevel.Three),
       ),
       new TextDisplayBuilder().setContent(
-        content === ''
-          ? 'Нема опис.'
-          : escapeDiscordText(truncateString(content)),
+        // A section holds at most three texts.
+        links === '' ? content : `${content}\n\n${links}`,
       ),
     ];
 

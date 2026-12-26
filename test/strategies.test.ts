@@ -437,6 +437,26 @@ describe('CourseStrategy', () => {
     expect(strings).toContain('Нема опис.');
   });
 
+  it('keeps the lines and links of a post', async () => {
+    vi.doMock(configModulePath, () => ({
+      getConfigProperty: () => {},
+    }));
+
+    const { CourseStrategy } =
+      await import('../src/strategies/CourseStrategy.js');
+    const post = new CourseStrategy().getPostData(
+      loadElement(
+        '<article><img title="Picture of Teacher" src="https://courses.finki.ukim.mk/f1.png"><h4><a>Лекција</a></h4><div class="post-content-container"><p>Прв ред</p><p>Тука е <a href="https://courses.finki.ukim.mk/pluginfile.php/1/lista.pdf">листата</a>.</p></div></article>',
+        'article',
+      ),
+    );
+    const strings = collectStrings(post.component.toJSON()).join('\n');
+
+    expect(strings).toContain(
+      'Прв ред\nТука е [листата](https://courses.finki.ukim.mk/pluginfile.php/1/lista.pdf).\n\n📄 [lista.pdf]',
+    );
+  });
+
   it.each([
     { hasImage: true, src: 'https://courses.finki.ukim.mk/f1.png' },
     { hasImage: false, src: '/f1.png' },

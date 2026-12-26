@@ -17,6 +17,7 @@ const BLOCK_SELECTOR =
   'article, aside, blockquote, dd, div, dl, dt, figure, footer, h1, h2, h3, h4, h5, h6, header, hr, main, ol, p, pre, section, ul';
 const DOCUMENT_REGEX = /\.(?:docx?|odt|pdf|pptx?|rar|xlsx?|zip)$/iu;
 const TRACKING_REGEX = /^(?:fbclid|gclid|utm_[^=]+)(?:=|$)/u;
+const WWW_REGEX = /^w{3}\./u;
 const ADDRESS_REGEX = /https?:\/\/|\bw{3}\./iu;
 // Symbols that mark links, line breaks and list items in the text.
 const LINK = '␟';
@@ -92,7 +93,9 @@ const isDocument = ({ url }: Link): boolean =>
 // Discord does not mask a link whose label is an address.
 const getLabel = (text: string, url: URL): string => {
   const path = url.pathname === '/' ? '' : decode(url.pathname);
-  return text === '' || ADDRESS_REGEX.test(text) ? `${url.host}${path}` : text;
+  return text === '' || ADDRESS_REGEX.test(text)
+    ? `${url.host.replace(WWW_REGEX, '')}${path}`
+    : text;
 };
 
 const formatLink = ({ label, url }: Link): string =>

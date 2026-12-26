@@ -34,6 +34,9 @@ const createApiItem = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+const createCard = (slug: string, date: string, place: string) =>
+  `<a class="events-page__card" href="https://finki.ukim.mk/events/${slug}/"><span class="events-page__card-date">${date}</span><span class="home-event-card__location-text"> ${place} </span></a>`;
+
 afterEach(() => {
   vi.restoreAllMocks();
   cacheMocks.getLatestLegacySeenAt.mockReset();
@@ -78,7 +81,9 @@ describe('WordPress collection and identity behavior', () => {
         scraperId: strategyName,
       });
 
-      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(fetchMock.mock.calls.map(([url]) => url)).not.toContain(
+        'https://oldsite.invalid/legacy-listing',
+      );
       expect(fetchMock.mock.calls[0]?.[0]).toBe(
         `https://finki.ukim.mk/wp-json/wp/v2/${collection}?per_page=5&offset=0&_embed=1`,
       );
@@ -452,6 +457,49 @@ describe('WordPress content validation and rendering', () => {
     expect(serialized).toContain('На [линк](https://finki.ukim.mk/lista.pdf)');
     expect(serialized).toContain('📄 [lista.pdf]');
     expect(serialized).not.toContain('finki-default-featured-image');
+  });
+
+  it('shows the date and place of an event when they are known', async () => {
+    cacheMocks.getSeenPostIds.mockReturnValue(new Set());
+    const page = [
+      createCard('a', '15.10.2026', 'Амфитеатар А1'),
+      createCard('b', '16.10.2026', ''),
+      createCard('c', '01.01.1970', ''),
+    ].join('');
+    const items = ['a', 'b', 'c', 'd'].map((slug, index) =>
+      createApiItem({
+        id: index + 1,
+        link: `https://finki.ukim.mk/events/${slug}/`,
+      }),
+    );
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    const { EventsStrategy } =
+      await import('../src/strategies/EventsStrategy.js');
+    const run = async (pageResponse: Response) => {
+      fetchMock
+        .mockResolvedValueOnce(Response.json(items))
+        .mockResolvedValueOnce(pageResponse);
+      const { posts } = await new EventsStrategy().getChanges({
+        cookie: undefined,
+        link: 'ignored',
+        maxPosts: 4,
+        scraperId: 'events',
+      });
+
+      return posts.toReversed().map((post) => JSON.stringify(post));
+    };
+
+    const [placed, dated, undated, unlisted] = await run(new Response(page));
+
+    expect(placed).toContain(String.raw`\n📅 15.10.2026 · 📍 Амфитеатар А1`);
+    expect(dated).toContain(String.raw`\n📅 16.10.2026"`);
+    expect(undated).not.toContain('📅');
+    expect(unlisted).not.toContain('📅');
+
+    const withoutPage = await run(new Response('', { status: 503 }));
+
+    expect(withoutPage).toHaveLength(4);
+    expect(withoutPage.join('')).not.toContain('📅');
   });
 
   it('rejects malformed WordPress responses instead of treating them as no changes', async () => {

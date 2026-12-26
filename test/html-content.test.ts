@@ -42,9 +42,9 @@ describe('formatHtmlContent', () => {
   it('labels links shown as addresses with where they really lead', () => {
     expect(
       format(
-        '<a href="https://real.example/a?fbclid=1">https://bank.example</a>',
+        '<a href="https://www.real.example/a?fbclid=1">https://bank.example</a>',
       ).text,
-    ).toBe('[real.example/a](https://real.example/a)');
+    ).toBe('[real.example/a](https://www.real.example/a)');
   });
 
   it('leaves out tables but keeps their links', () => {
