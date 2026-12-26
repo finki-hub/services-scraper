@@ -117,31 +117,31 @@ const getTexts = (value: unknown): string[] => {
   ];
 };
 
-// Drops the longest texts first, because titles and links are short.
+// Drops the longest texts first. The first one is the title, so it stays unless
+// it is too long by itself.
 const shortenPost = (
   post: APIMessageTopLevelComponent,
   fits: (candidate: APIMessageTopLevelComponent) => boolean,
 ): APIMessageTopLevelComponent | undefined => {
   if (post.type !== ComponentType.Container) return undefined;
 
+  const createPost = (contents: string[]): APIMessageTopLevelComponent => ({
+    ...post,
+    components: [...contents, SHORTENED_NOTE].map((content) => ({
+      content,
+      type: ComponentType.TextDisplay as const,
+    })),
+  });
   const texts = getTexts(post);
+  const keptCount = fits(createPost(texts.slice(0, 1))) ? 1 : 0;
 
   while (texts.length > 0) {
-    const shortened = {
-      ...post,
-      components: [...texts, SHORTENED_NOTE].map((content) => ({
-        content,
-        type: ComponentType.TextDisplay as const,
-      })),
-    };
+    const shortened = createPost(texts);
 
     if (fits(shortened)) return shortened;
 
-    const longest = Math.max(...texts.map((text) => text.length));
-    texts.splice(
-      texts.findLastIndex((text) => text.length === longest),
-      1,
-    );
+    const lengths = texts.slice(keptCount).map((text) => text.length);
+    texts.splice(keptCount + lengths.lastIndexOf(Math.max(...lengths)), 1);
   }
 
   return undefined;

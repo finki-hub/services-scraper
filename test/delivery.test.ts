@@ -249,3 +249,48 @@ test('shortens a post with too many components, leaving room for the mention', (
   expect(componentCount(batches[0]?.components)).toBe(40);
   expect(JSON.stringify(batches)).toContain('Line 0');
 });
+
+test('keeps the title of a shortened post even when it is the longest text', () => {
+  const title = `## ${'t'.repeat(2_300)}`;
+  const post = builder({
+    components: [
+      { content: title, type: 10 },
+      { content: 'x'.repeat(1_900), type: 10 },
+    ],
+    type: 17,
+  });
+  const { batches } = materializeDeliveryBatches([post] as never);
+  const content = JSON.stringify(batches);
+
+  expect(content).toContain(title);
+  expect(content).not.toContain('xxx');
+});
+
+test('drops a title that is too long by itself', () => {
+  const post = builder({
+    components: [
+      { content: 't'.repeat(4_001), type: 10 },
+      { content: 'Details', type: 10 },
+    ],
+    type: 17,
+  });
+  const { batches, shortenedPostCount } = materializeDeliveryBatches([
+    post,
+  ] as never);
+
+  expect(shortenedPostCount).toBe(1);
+  expect(JSON.stringify(batches)).toContain('Details');
+});
+
+test('skips a post when none of its texts fit', () => {
+  const post = builder({
+    components: [{ content: 'x'.repeat(4_001), type: 10 }],
+    type: 17,
+  });
+
+  expect(materializeDeliveryBatches([post] as never)).toStrictEqual({
+    batches: [],
+    shortenedPostCount: 0,
+    skippedPostCount: 1,
+  });
+});
