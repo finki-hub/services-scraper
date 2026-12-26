@@ -12,7 +12,7 @@ import { getSnapshot, setSnapshot } from '../utils/cache.js';
 import { ERROR_MESSAGES } from '../utils/constants.js';
 import { ExamSchema, parseExamSpreadsheet } from '../utils/exam-spreadsheet.js';
 import { createExamUpdateComponent, diffExams } from '../utils/exams.js';
-import { fetchWithTimeout } from '../utils/fetch.js';
+import { fetchWithTimeout, readBody } from '../utils/fetch.js';
 import { HttpError } from '../utils/http-error.js';
 import { fetchScheduleLinks } from '../utils/notice-board.js';
 
@@ -51,26 +51,6 @@ const assertStatus = (response: Response, isExpected: boolean): void => {
   }
 };
 
-const readBody = async (response: Response): Promise<Uint8Array> => {
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-
-  const body = response.body ?? [];
-
-  for await (const chunk of body) {
-    size += chunk.byteLength;
-
-    // Leaving the loop also cancels the download.
-    if (size > MAX_DOWNLOAD_SIZE) {
-      throw new Error('Excel workbook is too large');
-    }
-
-    chunks.push(chunk);
-  }
-
-  return new Uint8Array(Buffer.concat(chunks));
-};
-
 // A share link grants access through a cookie set on its redirect, which fetch
 // does not carry over by itself.
 const downloadSpreadsheet = async (link: string): Promise<Uint8Array> => {
@@ -97,7 +77,7 @@ const downloadSpreadsheet = async (link: string): Promise<Uint8Array> => {
   });
   assertStatus(response, response.ok);
 
-  return readBody(response);
+  return readBody(response, MAX_DOWNLOAD_SIZE);
 };
 
 const readSpreadsheet = async (link: string): Promise<CurrentSpreadsheet> => {

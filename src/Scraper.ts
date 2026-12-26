@@ -28,6 +28,7 @@ import {
   formatSafeErrorDetails,
   getSafeErrorDetails,
 } from './utils/error-details.js';
+import { attachImages } from './utils/images.js';
 import { logger } from './utils/logger.js';
 import { errorCategory } from './utils/safe-error.js';
 import { createStrategy } from './utils/strategies.js';
@@ -502,12 +503,40 @@ export class Scraper {
     }
   }
 
+  private async sendBatch(
+    batch: MaterializedBatch,
+    webhook: WebhookClient,
+  ): Promise<void> {
+    const { role } = this.scraperConfig;
+    const message = {
+      allowedMentions: {
+        parse: [],
+        roles: role === undefined || role === '' ? [] : [role],
+      },
+      components: batch.components,
+      flags: MessageFlagsBitField.Flags.IsComponentsV2,
+      username: this.scraperConfig.name ?? this.scraperName,
+      withComponents: true,
+    } as const;
+    const { components, files } = await attachImages(batch.components);
+
+    try {
+      await webhook.send({ ...message, components, files });
+    } catch (error) {
+      const { status } = getSafeErrorDetails(error);
+
+      if (files.length === 0 || (status !== 400 && status !== 413)) throw error;
+
+      // Discord may have rejected only the images, so link to them instead.
+      await webhook.send(message);
+    }
+  }
+
   private async sendPendingBatches(
     pending: PendingDelivery,
     webhook: WebhookClient,
     run: ScrapeRunEvent,
   ): Promise<void> {
-    const { role } = this.scraperConfig;
     let rejection: Error | undefined;
 
     while (pending.cursor < pending.batches.length) {
@@ -519,16 +548,7 @@ export class Scraper {
           0,
           (run.notAttempted ?? 0) - batch.postCount,
         );
-        await webhook.send({
-          allowedMentions: {
-            parse: [],
-            roles: role === undefined || role === '' ? [] : [role],
-          },
-          components: batch.components,
-          flags: MessageFlagsBitField.Flags.IsComponentsV2,
-          username: this.scraperConfig.name ?? this.scraperName,
-          withComponents: true,
-        });
+        await this.sendBatch(batch, webhook);
         // Advance immediately after Discord acknowledges the message, before
         // analytics or other fallible work can interrupt this run.
         pending.cursor += 1;

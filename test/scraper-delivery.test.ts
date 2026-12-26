@@ -1199,3 +1199,32 @@ test('exception projection ignores arbitrary properties and hostile thrown value
   }
   fixture.assertSafe();
 });
+
+test.each([
+  { sendCount: 2, status: 400 },
+  { sendCount: 2, status: 413 },
+  { sendCount: 1, status: 500 },
+])(
+  'sends a message $sendCount time(s) when its images fail with $status',
+  async ({ sendCount, status }) => {
+    const file = { attachment: Buffer.from('image'), name: 'image-0.png' };
+    vi.doMock('../src/utils/images.js', () => ({
+      attachImages: () =>
+        Promise.resolve({ components: [{ type: 17 }], files: [file] }),
+    }));
+    const fixture = await setupRun({ count: 1 });
+    fixture.send.mockRejectedValueOnce(
+      Object.assign(secretError(), { status }),
+    );
+    await fixture.run();
+    vi.doUnmock('../src/utils/images.js');
+
+    expect(fixture.send).toHaveBeenCalledTimes(sendCount);
+    expect(fixture.send.mock.calls[0]?.[0]).toMatchObject({ files: [file] });
+    expect(fixture.send.mock.calls.at(-1)?.[0]).toHaveProperty(
+      'components',
+      sendCount === 1 ? [{ type: 17 }] : [{ components: [], type: 17 }],
+    );
+    expect(fixture.commit).toHaveBeenCalledTimes(sendCount - 1);
+  },
+);
