@@ -1,4 +1,5 @@
 import type { Cheerio } from 'cheerio';
+import type { ContainerBuilder } from 'discord.js';
 
 import { Service } from 'finki-auth';
 
@@ -34,46 +35,58 @@ export class MastersStrategy extends HtmlStrategy {
     $element: Cheerio<Element>,
     accentColor?: number,
   ): PostData {
-    const title = truncateString(this.getId($element) ?? '?');
-
-    // Each fact is a term (Студент, Ментор, ...) followed by its value.
-    const $terms = $element.find('dl.facts > dt');
-    const fact = (label: string) =>
-      $terms
-        .filter((position) => normalize($terms.eq(position).text()) === label)
-        .first()
-        .next('dd');
-    const factText = (label: string) => normalize(fact(label).text()) || '?';
-
-    const $student = fact('Студент').find('span');
-    const index = normalize($student.eq(0).text()) || '?';
-    const student = truncateString(
-      normalize($student.eq(1).text()) || '?',
-      100,
-    );
-
-    const mentor = truncateString(factText('Ментор'), 100);
-    const president = truncateString(factText('Претседател'), 100);
-    const member = truncateString(factText('Член'), 100);
     const content =
       $element.find('.card-body > p').first().text().trim() || '?';
 
-    const component = createThesisContainer({
-      accentColor,
-      content,
-      identity: `${index} - ${student}`,
-      people: [
-        { label: 'Ментор', name: mentor },
-        { label: 'Претседател', name: president },
-        { label: 'Член', name: member },
-      ],
-      title,
-      typeLabel: 'Магистерски труд',
-    });
-
     return {
-      component,
+      component: this.createThesis($element, {
+        accentColor,
+        content,
+        typeLabel: 'Магистерски труд',
+      }),
       id: this.getId($element),
     };
+  }
+
+  protected createThesis(
+    $element: Cheerio<Element>,
+    details: {
+      accentColor: number | undefined;
+      content: string;
+      typeLabel: string;
+    },
+  ): ContainerBuilder {
+    const $student = this.getFact($element, 'Студент');
+    // The index number was in the list until the site removed it.
+    const parts = $student
+      .find('span')
+      .map((position) => normalize($student.find('span').eq(position).text()))
+      .toArray();
+    const student =
+      parts.length > 1 ? parts.join(' - ') : normalize($student.text());
+    const people = ['Ментор', 'Претседател', 'Член'].map((label) => ({
+      label,
+      name: truncateString(
+        normalize(this.getFact($element, label).text()) || '?',
+        100,
+      ),
+    }));
+
+    return createThesisContainer({
+      ...details,
+      identity: truncateString(student || '?', 120),
+      people,
+      title: truncateString(this.getId($element) ?? '?'),
+    });
+  }
+
+  // Each fact is a term (Студент, Ментор, ...) followed by its value.
+  protected getFact($element: Cheerio<Element>, label: string) {
+    const $terms = $element.find('dl.facts > dt');
+
+    return $terms
+      .filter((position) => normalize($terms.eq(position).text()) === label)
+      .first()
+      .next('dd');
   }
 }

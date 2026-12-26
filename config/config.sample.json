@@ -51,6 +51,14 @@
       "name": "Магистерски",
       "enabled": false
     },
+    "master-defences": {
+      "strategy": "master-defences",
+      "link": "https://magisterski.finki.ukim.mk/list-master-thesis?status=THESIS_SCHEDULING",
+      "accentColor": "#313183",
+      "name": "Одбрани на магистерски трудови",
+      "successDelay": 1800000,
+      "enabled": false
+    },
     "doctorates": {
       "strategy": "doctorates",
       "link": "https://finki.ukim.mk/studii-2/vidovi-studii/doktorski-studii/",

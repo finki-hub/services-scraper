@@ -14,6 +14,7 @@ import { EventsStrategy } from '../strategies/EventsStrategy.js';
 import { ExampleStrategy } from '../strategies/ExampleStrategy.js';
 import { ExamsStrategy } from '../strategies/ExamsStrategy.js';
 import { JobsStrategy } from '../strategies/JobsStrategy.js';
+import { MasterDefencesStrategy } from '../strategies/MasterDefencesStrategy.js';
 import { MastersStrategy } from '../strategies/MastersStrategy.js';
 import { NewCoursesStrategy } from '../strategies/NewCoursesStrategy.js';
 import { PartnersStrategy } from '../strategies/PartnersStrategy.js';
@@ -52,6 +53,8 @@ export const createStrategy = (strategyName: unknown): ScraperStrategy => {
       return new ExamsStrategy();
     case Strategy.Jobs:
       return new JobsStrategy();
+    case Strategy.MasterDefences:
+      return new MasterDefencesStrategy();
     case Strategy.Masters:
       return new MastersStrategy();
     case Strategy.NewCourses:

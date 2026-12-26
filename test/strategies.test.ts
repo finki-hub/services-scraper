@@ -597,6 +597,19 @@ describe('DiplomasStrategy and MastersStrategy', () => {
       '-# Магистерски труд\n**456021 - Doe John**',
     );
 
+    const withoutIndex = strategy.getPostData(
+      loadElement(
+        '<article><dl class="facts"><dt>Студент</dt><dd> Doe \n John </dd></dl></article>',
+        'article',
+      ),
+    );
+
+    expect(
+      firstTextDisplayContent(
+        withoutIndex.component.toJSON() as APIContainerComponent,
+      ),
+    ).toBe('-# Магистерски труд\n**Doe John**');
+
     const coloredPost = strategy.getPostData($element, 0x31_31_83);
     const coloredJson = coloredPost.component.toJSON() as APIContainerComponent;
 
