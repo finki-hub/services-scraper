@@ -111,10 +111,18 @@ const formatMove = ({
   const removedRooms = previous.rooms.filter(
     (room) => !current.rooms.includes(room),
   );
+  // Without a new time, only the changed rooms matter.
+  const keptRooms =
+    previousWhen === currentWhen
+      ? []
+      : current.rooms.filter((room) => previous.rooms.includes(room));
   const details = [
     previousWhen === currentWhen
       ? currentWhen
       : `~~${previousWhen}~~ → ${currentWhen}`,
+    ...(keptRooms.length === 0
+      ? []
+      : [`простории: ${formatText(keptRooms.join(', '), MAX_ROOMS_LENGTH)}`]),
     ...(addedRooms.length === 0
       ? []
       : [
