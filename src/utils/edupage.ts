@@ -98,6 +98,8 @@ const SUMMARY_COUNTS = [
 // These bounds keep the whole message well under Discord's 4000-character limit.
 const MAX_DETAILED_ENTRIES = 30;
 const MAX_LISTED_CHANGES = 15;
+// Leaves room for the title and the timetables.
+const MAX_CHANGES_LENGTH = 3_000;
 const MAX_LISTED_TIMETABLES = 3;
 const MAX_LINE_LENGTH = 160;
 const MAX_NAME_LENGTH = 60;
@@ -237,11 +239,13 @@ const formatChangedLesson = (
   currentCard: ResolvedCard,
 ): string => {
   const slot = (['day', 'period'] as const)
-    .filter(
-      (field) =>
-        currentCard[field] !== '' && previousCard[field] === currentCard[field],
-    )
-    .map((field) => formatFieldValue(currentCard, field));
+    .filter((field) => currentCard[field] !== '')
+    .map((field) => ({
+      current: formatFieldValue(currentCard, field),
+      previous: formatFieldValue(previousCard, field),
+    }))
+    .filter(({ current, previous }) => current === previous)
+    .map(({ current }) => current);
   const label = formatLessonLabel(currentCard);
   const details = joinWithinLimit(
     getChangedFields(previousCard, currentCard),
@@ -372,17 +376,25 @@ const getChangeEntries = ({ added, removed }: CardDiff): ChangeEntry[] => {
 const formatDetailedChanges = (entries: ChangeEntry[]): string => {
   const lines: string[] = [];
   let currentLabel = '';
+  let length = 0;
+  let listedCount = 0;
 
-  for (const entry of entries.slice(0, MAX_LISTED_CHANGES)) {
-    if (entry.label !== currentLabel) {
-      currentLabel = entry.label;
-      lines.push(bold(entry.label));
-    }
+  for (const { label, text } of entries.slice(0, MAX_LISTED_CHANGES)) {
+    const next = [
+      ...(label === currentLabel ? [] : [bold(label)]),
+      `- ${text}`,
+    ];
+    length += next.join('\n').length + 1;
 
-    lines.push(`- ${entry.text}`);
+    // A post over Discord's limit would not be sent at all.
+    if (length > MAX_CHANGES_LENGTH) break;
+
+    lines.push(...next);
+    currentLabel = label;
+    listedCount += 1;
   }
 
-  const hiddenCount = entries.length - MAX_LISTED_CHANGES;
+  const hiddenCount = entries.length - listedCount;
 
   if (hiddenCount > 0) {
     lines.push(`+ уште ${hiddenCount} промени`);

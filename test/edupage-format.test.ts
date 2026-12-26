@@ -9,6 +9,7 @@ import {
 
 const LINK = 'https://finki.edupage.org';
 const MAX_MESSAGE_TEXT_LENGTH = 4_000;
+const MENTION_LENGTH = 25;
 const WORST_CASE_NAME = '**Предмет** _'.repeat(100);
 const WORST_CASE_LIST = Array.from(
   { length: 50 },
@@ -35,6 +36,9 @@ const card = (
   weeks: '1',
   ...overrides,
 });
+
+// Text without spaces is cut at its full length.
+const fill = (start: string): string => start.padEnd(200, 'ш');
 
 const renderChanges = (cardDiff: CardDiff): string =>
   JSON.stringify(
@@ -264,6 +268,45 @@ describe('createTimetableUpdateComponent formatting and limits', () => {
     );
     expect(content).toContain('**Засегнати предмети:** Math, Physics');
     expect(content).not.toContain('Изменети часови');
+  });
+
+  it('counts the changes that do not fit in the message', () => {
+    const removed = Array.from({ length: 15 }, (_, index) =>
+      card(`*${index}`, fill(`${index}`), {
+        classes: [fill('г')],
+        day: fill('д'),
+        period: fill('ч'),
+        teachers: [fill('а')],
+      }),
+    );
+    const component = createTimetableUpdateComponent({
+      activatedTimetable: {
+        dateFrom: '2026-10-04',
+        isNew: true,
+        name: fill('р'),
+      },
+      cardDiff: {
+        added: removed.map((lesson, index) => ({
+          ...lesson,
+          cardId: `*${index + 100}`,
+          teachers: [fill('б')],
+        })),
+        removed,
+      },
+      link: `${LINK}/${'x'.repeat(200)}`,
+      publishedTimetables: Array.from({ length: 3 }, () => ({
+        dateFrom: '2026-10-04',
+        name: fill('р'),
+      })),
+    }).toJSON();
+    const content = JSON.stringify(component);
+    const listedCount = content.split('Наставници: ').length - 1;
+
+    expect(getTextLength(component)).toBeLessThan(
+      MAX_MESSAGE_TEXT_LENGTH - MENTION_LENGTH,
+    );
+    expect(listedCount).toBeGreaterThan(5);
+    expect(content).toContain(`+ уште ${15 - listedCount} промени`);
   });
 
   it.each([
