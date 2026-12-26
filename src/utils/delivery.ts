@@ -8,6 +8,9 @@ export const MAX_COMPONENTS_PER_MESSAGE = 40;
 export const MAX_POSTS_PER_MESSAGE = 4;
 export const MAX_TEXT_LENGTH_PER_MESSAGE = 4_000;
 
+const SHORTENED_NOTE =
+  '-# Дел од објавата е изоставен бидејќи е предолга за Discord.';
+
 export type MaterializedBatch = {
   components: APIMessageTopLevelComponent[];
   postCount: number;
@@ -15,6 +18,7 @@ export type MaterializedBatch = {
 
 export type MaterializedDelivery = {
   batches: MaterializedBatch[];
+  shortenedPostCount: number;
   skippedPostCount: number;
 };
 
@@ -93,7 +97,54 @@ export const withAccentColor = (
 type PreparedPost = {
   component: APIMessageTopLevelComponent;
   count: number;
+  isShortened: boolean;
   textLength: number;
+};
+
+const getTexts = (value: unknown): string[] => {
+  if (value === null || typeof value !== 'object') {
+    return [];
+  }
+
+  const { components, content } = value as {
+    components?: unknown;
+    content?: unknown;
+  };
+
+  return [
+    ...(typeof content === 'string' && content !== '' ? [content] : []),
+    ...(Array.isArray(components) ? components.flatMap(getTexts) : []),
+  ];
+};
+
+// Drops the longest texts first, because titles and links are short.
+const shortenPost = (
+  post: APIMessageTopLevelComponent,
+  fits: (candidate: APIMessageTopLevelComponent) => boolean,
+): APIMessageTopLevelComponent | undefined => {
+  if (post.type !== ComponentType.Container) return undefined;
+
+  const texts = getTexts(post);
+
+  while (texts.length > 0) {
+    const shortened = {
+      ...post,
+      components: [...texts, SHORTENED_NOTE].map((content) => ({
+        content,
+        type: ComponentType.TextDisplay as const,
+      })),
+    };
+
+    if (fits(shortened)) return shortened;
+
+    const longest = Math.max(...texts.map((text) => text.length));
+    texts.splice(
+      texts.findLastIndex((text) => text.length === longest),
+      1,
+    );
+  }
+
+  return undefined;
 };
 
 const preparePost = (
@@ -102,25 +153,33 @@ const preparePost = (
   mentionLength: number,
 ): PreparedPost | undefined => {
   const post = structuredClone(candidate.toJSON());
-  const count = countComponentTree(post);
-  const textLength = countTextLength(post);
+  const fits = (value: APIMessageTopLevelComponent): boolean =>
+    countComponentTree(value) + mentionCount <= MAX_COMPONENTS_PER_MESSAGE &&
+    countTextLength(value) + mentionLength <= MAX_TEXT_LENGTH_PER_MESSAGE;
+  const component = fits(post) ? post : shortenPost(post, fits);
 
-  return count + mentionCount > MAX_COMPONENTS_PER_MESSAGE ||
-    textLength + mentionLength > MAX_TEXT_LENGTH_PER_MESSAGE
+  return component === undefined
     ? undefined
-    : { component: post, count, textLength };
+    : {
+        component,
+        count: countComponentTree(component),
+        isShortened: component !== post,
+        textLength: countTextLength(component),
+      };
 };
 
 /**
  * Materializes and packs post components into Discord messages. Posts that
- * exceed Discord's component or text limit are skipped and counted, so one
- * oversized post cannot block every other post. Serialization failures are not
+ * exceed Discord's component or text limit are sent without their longest texts.
+ * If nothing would be left, they are skipped and counted, so one oversized post
+ * cannot block every other post. Serialization failures are not
  * skipped: they indicate a strategy bug and must fail preflight instead of silently
  * dropping a post.
  *
  * @param posts - Post component builders in feed order.
  * @param mention - Optional role mention added once per batch.
- * @returns The deliverable batches and how many posts were skipped.
+ * @returns The deliverable batches and how many posts were shortened or
+ * skipped.
  */
 export const materializeDeliveryBatches = (
   posts: Array<JSONEncodable<APIMessageTopLevelComponent>>,
@@ -140,6 +199,7 @@ export const materializeDeliveryBatches = (
   let currentPosts = 0;
   let currentCount = mentionCount;
   let currentLength = mentionLength;
+  let shortenedPostCount = 0;
   let skippedPostCount = 0;
 
   for (const candidate of posts) {
@@ -151,6 +211,8 @@ export const materializeDeliveryBatches = (
     }
 
     const { component: post, count: postCount, textLength } = prepared;
+
+    shortenedPostCount += Number(prepared.isShortened);
 
     if (
       currentPosts > 0 &&
@@ -181,7 +243,7 @@ export const materializeDeliveryBatches = (
     });
   }
 
-  return { batches, skippedPostCount };
+  return { batches, shortenedPostCount, skippedPostCount };
 };
 
 /**
