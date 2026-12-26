@@ -24,7 +24,7 @@ describe('formatHtmlContent', () => {
       ),
     ).toStrictEqual({
       links:
-        '📄 [lista （1）.pdf](https://finki.ukim.mk/wp-content/uploads/lista%20%281%29.pdf)',
+        '📄 [lista (1).pdf](https://finki.ukim.mk/wp-content/uploads/lista%20%281%29.pdf)',
       text: 'На следниот [линк](https://finki.ukim.mk/wp-content/uploads/lista%20%281%29.pdf) е листата, а [овде](https://example.com/?id=1) пријавата.',
     });
   });
@@ -106,6 +106,15 @@ describe('formatHtmlContent', () => {
     ).toBe(`${'а'.repeat(498)}...`);
   });
 
+  it('cuts the text between words', () => {
+    expect(format(`<p>${'збор '.repeat(120)}</p>`).text).toBe(
+      `${'збор '.repeat(100).trim()}...`,
+    );
+    expect(format(`<p>${'зборови '.repeat(80)}</p>`).text).toBe(
+      `${'зборови '.repeat(62).trim()}...`,
+    );
+  });
+
   it('escapes Markdown at the start of every line and in links', () => {
     expect(
       format(
@@ -164,7 +173,7 @@ describe('formatHtmlContent', () => {
 
     expect(format(link).text).toBe(`[${label}](https://a.mk/1)`);
     expect(format(`<p>${'а'.repeat(600)}</p>${link}`).links).toBe(
-      `🔗 [${label.slice(0, 77)}...](https://a.mk/1)`,
+      `🔗 [${label.slice(0, 74)}...](https://a.mk/1)`,
     );
   });
 });

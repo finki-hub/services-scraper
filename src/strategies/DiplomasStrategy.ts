@@ -59,11 +59,11 @@ export class DiplomasStrategy extends HtmlStrategy {
     const member1 = truncateString(cellText(2), 100);
     const member2 = truncateString(cellText(3), 100);
 
-    const content = cellText(7);
+    const description = cellText(7);
 
     const component = createThesisContainer({
       accentColor,
-      content,
+      content: description === '?' ? '' : description,
       identity: `${index} - ${student}`,
       people: [
         { label: 'Ментор', name: mentor },

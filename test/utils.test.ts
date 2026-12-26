@@ -7,6 +7,7 @@ import {
   Strategy,
   StrategySchema,
 } from '../src/lib/Scraper.js';
+import { formatCountdown } from '../src/utils/calendar.js';
 import { escapeDiscordText, truncateString } from '../src/utils/components.js';
 import { ERROR_MESSAGES } from '../src/utils/constants.js';
 import {
@@ -32,9 +33,37 @@ describe('truncateString', () => {
   it('truncates long strings and preserves max length', () => {
     expect(truncateString('1234567890', 6)).toBe('123...');
   });
+
+  it('cuts between words', () => {
+    expect(truncateString('еден два три', 11)).toBe('еден два...');
+    expect(truncateString('еден два три', 10)).toBe('еден...');
+    expect(truncateString(`а ${'б'.repeat(60)}`, 53)).toBe(
+      `а ${'б'.repeat(48)}...`,
+    );
+  });
+});
+
+describe('formatCountdown', () => {
+  it('reads the time in Skopje, in winter and in summer', () => {
+    expect(formatCountdown('2027-01-11', '12:00')).toBe('<t:1799665200:R>');
+    expect(formatCountdown('2027-07-01', '00:00')).toBe('<t:1814392800:R>');
+    expect(formatCountdown('2027-03-28', '01:30')).toBe('<t:1806193800:R>');
+    expect(formatCountdown('2027-03-28', '03:30')).toBe('<t:1806197400:R>');
+    expect(formatCountdown('2027-10-31', '01:30')).toBe('<t:1824939000:R>');
+  });
+
+  it('leaves out an impossible date', () => {
+    expect(formatCountdown('2027-13-01', '12:00')).toBeUndefined();
+    expect(formatCountdown('2027-02-30', '12:00')).toBeUndefined();
+  });
 });
 
 describe('escapeDiscordText', () => {
+  it('keeps round brackets and disarms masked links', () => {
+    expect(escapeDiscordText('ТМФ (УКИМ)')).toBe('ТМФ (УКИМ)');
+    expect(escapeDiscordText('[a](https://a.mk)')).toBe('［a］(https://a.mk)');
+  });
+
   it('breaks Discord mentions', () => {
     expect(
       escapeDiscordText('@everyone @here <@123> <@!123> <@&123>'),

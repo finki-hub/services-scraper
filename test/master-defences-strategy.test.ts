@@ -108,7 +108,7 @@ describe('MasterDefencesStrategy', () => {
     expect(posts[0]).toContain('Одбрана на магистерски труд');
     expect(posts[0]).toContain('**Петар Петров**');
     expect(posts[0]).toContain(
-      'Одбрана: 29.12.2026, 12:00, Амфитеатар ФИНКИ （А1）',
+      'Одбрана: 29.12.2026, 12:00 (<t:1798542000:R>), Амфитеатар ФИНКИ (А1)',
     );
     expect(posts[0]).toContain('Ана Анева');
 
@@ -125,7 +125,9 @@ describe('MasterDefencesStrategy', () => {
     const posts = await run([[createThesis('1', '30.12.2026 09:00')]]);
 
     expect(posts).toHaveLength(1);
-    expect(posts[0]).toContain('Нов термин: 30.12.2026, 09:00"');
+    expect(posts[0]).toContain(
+      'Нов термин: 30.12.2026, 09:00 (<t:1798617600:R>)"',
+    );
   });
 
   it('does not announce past defences', async () => {

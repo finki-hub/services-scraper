@@ -11,7 +11,7 @@ import {
   markPostsSeen,
   setSnapshot,
 } from '../utils/cache.js';
-import { toLocalDate } from '../utils/calendar.js';
+import { formatCountdown, toLocalDate } from '../utils/calendar.js';
 import { ERROR_MESSAGES } from '../utils/constants.js';
 import { MastersStrategy } from './MastersStrategy.js';
 
@@ -29,6 +29,7 @@ type Defence = {
   date: string;
   id: string;
   slot: string;
+  sortKey: string;
   thesisId: string;
 };
 
@@ -68,10 +69,7 @@ export class MasterDefencesStrategy extends MastersStrategy {
       : defences
           .filter(({ date, id }) => date >= today && !seenIds.has(id))
           .toSorted((left, right) =>
-            collator.compare(
-              `${left.date} ${left.slot}`,
-              `${right.date} ${right.slot}`,
-            ),
+            collator.compare(left.sortKey, right.sortKey),
           )
           .slice(0, maxPosts);
 
@@ -131,19 +129,28 @@ export class MasterDefencesStrategy extends MastersStrategy {
         $element.find('a[href*="/download/"]').first().attr('href') ?? '',
       )?.groups?.['id'];
 
-      if (day === undefined || thesisId === undefined) continue;
+      if (day === undefined || time === undefined || thesisId === undefined) {
+        continue;
+      }
 
       // A corrected title is not a new defence, but a new time or place is.
       const id = `${thesisId} ${slot}`;
+      const date = `${year}-${month}-${day}`;
+      const countdown = formatCountdown(date, time);
 
       // A thesis can also move to another page between two requests.
       defences.set(id, {
         $element,
-        date: `${year}-${month}-${day}`,
+        date,
         id,
-        slot: [`${day}.${month}.${year}`, time, place]
+        slot: [
+          `${day}.${month}.${year}`,
+          countdown === undefined ? time : `${time} (${countdown})`,
+          place,
+        ]
           .filter((part) => part !== undefined)
           .join(', '),
+        sortKey: `${date} ${time}`,
         thesisId,
       });
     }

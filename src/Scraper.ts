@@ -22,6 +22,7 @@ import {
   type MaterializedBatch,
   materializeDeliveryBatches,
   splitBatch,
+  withAccentColor,
 } from './utils/delivery.js';
 import {
   formatSafeErrorDetails,
@@ -242,7 +243,9 @@ export class Scraper {
             ? undefined
             : createMentionComponent(this.scraperConfig.role);
         const { batches, skippedPostCount } = materializeDeliveryBatches(
-          result.posts.map((post) => post.component),
+          result.posts.map(({ component }) =>
+            withAccentColor(component, this.scraperConfig.accentColor),
+          ),
           mention,
         );
         pending.batches = batches;

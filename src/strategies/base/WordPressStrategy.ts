@@ -177,12 +177,10 @@ export abstract class WordPressStrategy implements ScraperStrategy {
         item.link,
       );
       textDisplayComponents.push(
-        new TextDisplayBuilder().setContent(text === '' ? 'Нема опис.' : text),
+        ...[text, links]
+          .filter((part) => part !== '')
+          .map((part) => new TextDisplayBuilder().setContent(part)),
       );
-
-      if (links !== '') {
-        textDisplayComponents.push(new TextDisplayBuilder().setContent(links));
-      }
     }
 
     const image = item._embedded?.['wp:featuredmedia']?.[0]?.source_url;
