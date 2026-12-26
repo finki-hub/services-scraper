@@ -27,6 +27,7 @@ import {
   formatSafeErrorDetails,
   getSafeErrorDetails,
 } from './utils/error-details.js';
+import { attachImages } from './utils/images.js';
 import { logger } from './utils/logger.js';
 import { errorCategory } from './utils/safe-error.js';
 import { createStrategy } from './utils/strategies.js';
@@ -516,12 +517,14 @@ export class Scraper {
           0,
           (run.notAttempted ?? 0) - batch.postCount,
         );
+        const { components, files } = await attachImages(batch.components);
         await webhook.send({
           allowedMentions: {
             parse: [],
             roles: role === undefined || role === '' ? [] : [role],
           },
-          components: batch.components,
+          components,
+          files,
           flags: MessageFlagsBitField.Flags.IsComponentsV2,
           username: this.scraperConfig.name ?? this.scraperName,
           withComponents: true,
