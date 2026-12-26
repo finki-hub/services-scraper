@@ -129,7 +129,9 @@ export class MasterDefencesStrategy extends MastersStrategy {
         $element.find('a[href*="/download/"]').first().attr('href') ?? '',
       )?.groups?.['id'];
 
-      if (day === undefined || thesisId === undefined) continue;
+      if (day === undefined || time === undefined || thesisId === undefined) {
+        continue;
+      }
 
       // A corrected title is not a new defence, but a new time or place is.
       const id = `${thesisId} ${slot}`;

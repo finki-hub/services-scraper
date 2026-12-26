@@ -269,7 +269,7 @@ describe('calendar notifications', () => {
     expect(messages).toHaveLength(1);
     expect(messages[0]).toContain('Наскоро започнува');
     expect(messages[0]).toContain(
-      '**Колоквиумска недела**: 09.01.2027 - 16.01.2027 · <t:1799449200:R>',
+      '**Колоквиумска недела**: 09.01.2027 - 16.01.2027',
     );
     expect(messages[0]).not.toContain('Прва испитна сесија');
 

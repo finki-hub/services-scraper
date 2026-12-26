@@ -46,13 +46,15 @@ describe('truncateString', () => {
 describe('formatCountdown', () => {
   it('reads the time in Skopje, in winter and in summer', () => {
     expect(formatCountdown('2027-01-11', '12:00')).toBe('<t:1799665200:R>');
-    expect(formatCountdown('2027-07-01')).toBe('<t:1814392800:R>');
-    expect(formatCountdown('2027-03-28')).toBe('<t:1806188400:R>');
-    expect(formatCountdown('2027-03-29')).toBe('<t:1806271200:R>');
+    expect(formatCountdown('2027-07-01', '00:00')).toBe('<t:1814392800:R>');
+    expect(formatCountdown('2027-03-28', '01:30')).toBe('<t:1806193800:R>');
+    expect(formatCountdown('2027-03-28', '03:30')).toBe('<t:1806197400:R>');
+    expect(formatCountdown('2027-10-31', '01:30')).toBe('<t:1824939000:R>');
   });
 
   it('leaves out an impossible date', () => {
-    expect(formatCountdown('2027-13-01')).toBeUndefined();
+    expect(formatCountdown('2027-13-01', '12:00')).toBeUndefined();
+    expect(formatCountdown('2027-02-30', '12:00')).toBeUndefined();
   });
 });
 

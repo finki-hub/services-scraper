@@ -40,21 +40,31 @@ const timeFormat = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Europe/Skopje',
 });
 
+const getOffset = (time: number): number =>
+  // eslint-disable-next-line unicorn/prefer-temporal -- Temporal is unavailable in the supported Node runtime
+  Date.parse(`${timeFormat.format(time).replace(' ', 'T')}Z`) - time;
+
 // How far away a local date and time is, which Discord keeps up to date.
 export const formatCountdown = (
   date: string,
-  time = '00:00',
+  time: string,
 ): string | undefined => {
+  const text = `${date}T${time}:00.000Z`;
   // eslint-disable-next-line unicorn/prefer-temporal -- Temporal is unavailable in the supported Node runtime
-  const utcTime = Date.parse(`${date}T${time}:00Z`);
+  const localTime = Date.parse(text);
 
-  if (Number.isNaN(utcTime)) return undefined;
+  // A day that does not exist can be read as one in the next month.
+  if (
+    Number.isNaN(localTime) ||
+    // eslint-disable-next-line unicorn/prefer-temporal -- Temporal is unavailable in the supported Node runtime
+    new Date(localTime).toISOString() !== text
+  ) {
+    return undefined;
+  }
 
-  // eslint-disable-next-line unicorn/prefer-temporal -- Temporal is unavailable in the supported Node runtime
-  const localTime = Date.parse(
-    `${timeFormat.format(utcTime).replace(' ', 'T')}Z`,
-  );
-  const seconds = (utcTime - (localTime - utcTime)) / 1_000;
+  // The clocks may change between the first guess and the actual time.
+  const guess = localTime - getOffset(localTime);
+  const seconds = (localTime - getOffset(guess)) / 1_000;
 
   return `<t:${seconds}:R>`;
 };

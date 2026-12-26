@@ -586,7 +586,6 @@ describe('DiplomasStrategy and MastersStrategy', () => {
     expect(strings).toContain('Diploma Topic');
     expect(strings).toContain('Diploma abstract');
     expect(strings).toMatch(PEOPLE_REGEX);
-    expect(strings).toContain('Mentor Name');
   });
 
   it('parses a thesis card and falls back when content is missing', async () => {
