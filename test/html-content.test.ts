@@ -25,8 +25,56 @@ describe('formatHtmlContent', () => {
     ).toStrictEqual({
       links:
         '📄 [lista (1).pdf](https://finki.ukim.mk/wp-content/uploads/lista%20%281%29.pdf)',
-      text: 'На следниот [линк](https://finki.ukim.mk/wp-content/uploads/lista%20%281%29.pdf) е листата, а [овде](https://example.com/?id=1) пријавата.',
+      text: 'На следниот линк е листата, а [овде](https://example.com/?id=1) пријавата.',
     });
+  });
+
+  it('shows a document once, by its label or its name', () => {
+    expect(
+      format(
+        '<p><a href="/a.pdf">Правилник</a>, <a href="/b.pdf">тука</a> и <a href="/a.pdf">линк</a></p>',
+      ),
+    ).toStrictEqual({
+      links: '📄 [b.pdf](https://finki.ukim.mk/b.pdf)',
+      text: '[Правилник](https://finki.ukim.mk/a.pdf), тука и [линк](https://finki.ukim.mk/a.pdf)',
+    });
+  });
+
+  it('keeps the link of a document that does not fit in the list', () => {
+    const href = `/${'x'.repeat(900)}.pdf`;
+    const { links, text } = format(`<a href="${href}">линк</a>`);
+
+    expect(links).toBe('');
+    expect(text).toBe(`[линк](https://finki.ukim.mk${href})`);
+  });
+
+  it('leaves out a title that the text repeats', () => {
+    const options = { title: 'Нов  проект' };
+
+    expect(
+      formatHtmlContent('<h2>НОВ ПРОЕКТ:</h2><p>Опис</p>', BASE, options).text,
+    ).toBe('Опис');
+    expect(
+      formatHtmlContent('<p>Нов проект почнува</p>', BASE, options).text,
+    ).toBe('Нов проект почнува');
+  });
+
+  it('links to the whole post when the text is cut', () => {
+    const options = { maxLength: 10, moreUrl: 'https://a.mk/(1)' };
+
+    expect(formatHtmlContent('<p>еден два три</p>', BASE, options).text).toBe(
+      'еден два... [Прочитај повеќе](https://a.mk/%281%29)',
+    );
+    expect(formatHtmlContent('<p>еден два</p>', BASE, options).text).toBe(
+      'еден два',
+    );
+  });
+
+  it('describes a cut link by its address when its label does not', () => {
+    expect(
+      format(`<p>${'а'.repeat(600)}</p><a href="https://a.mk/prijava">линк</a>`)
+        .links,
+    ).toBe('🔗 [a.mk/prijava](https://a.mk/prijava)');
   });
 
   it('lists links that are cut from the text once', () => {
@@ -134,7 +182,7 @@ describe('formatHtmlContent', () => {
         'почеток<a href="https://a.mk/1">\n<p>прв<br>ред</p>\n</a><a href="https://a.mk/2"><div>втор</div></a><a href="https://a.mk/x%0Ay.pdf"></a>',
       ),
     ).toStrictEqual({
-      links: '📄 [x y.pdf](https://a.mk/x%0Ay.pdf)',
+      links: '',
       text: 'почеток\n[прв ред](https://a.mk/1)\n[втор](https://a.mk/2)\n[a.mk/x y.pdf](https://a.mk/x%0Ay.pdf)',
     });
   });

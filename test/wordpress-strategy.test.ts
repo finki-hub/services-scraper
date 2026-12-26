@@ -454,7 +454,7 @@ describe('WordPress content validation and rendering', () => {
     });
     const serialized = JSON.stringify(posts[0]);
 
-    expect(serialized).toContain('На [линк](https://finki.ukim.mk/lista.pdf)');
+    expect(serialized).toContain('На линк"');
     expect(serialized).toContain('📄 [lista.pdf]');
     expect(serialized).not.toContain('finki-default-featured-image');
   });
