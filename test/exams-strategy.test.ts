@@ -425,7 +425,7 @@ describe('exam spreadsheet downloads', () => {
     mockSite(new Uint8Array(10_000_001));
 
     await expect(check(new ExamsStrategy())).rejects.toMatchObject({
-      cause: { message: 'Excel workbook is too large' },
+      cause: { message: 'Response is too large' },
     });
   });
 

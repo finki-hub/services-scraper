@@ -7,10 +7,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { attachImages } from '../src/utils/images.js';
 
-vi.mock('../src/configuration/config.js', () => ({
-  getConfigProperty: vi.fn<() => undefined>(),
-}));
-
 const LINK = 'https://finki.ukim.mk/wp-content/uploads/a.png';
 
 const createPost = (url: string): APIMessageTopLevelComponent =>
@@ -62,6 +58,23 @@ describe('attachImages', () => {
       components: [createPost(LINK)],
       files: [],
     });
+  });
+
+  it('stops the download of an image that is too large', async () => {
+    let chunkCount = 0;
+    const body = new ReadableStream({
+      pull: (controller) => {
+        chunkCount += 1;
+        controller.enqueue(new Uint8Array(1_000_000));
+      },
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(body, { headers: { 'content-type': 'image/png' } }),
+    );
+    const { files } = await attachImages([createPost(LINK)]);
+
+    expect(files).toStrictEqual([]);
+    expect(chunkCount).toBeLessThan(6);
   });
 
   it('keeps the link when the site cannot be reached', async () => {

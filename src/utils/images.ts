@@ -1,6 +1,6 @@
 import type { APIMessageTopLevelComponent } from 'discord.js';
 
-import { fetchWithTimeout } from './fetch.js';
+import { fetchWithTimeout, readBody } from './fetch.js';
 import { logger } from './logger.js';
 import { errorCategory } from './safe-error.js';
 
@@ -49,17 +49,16 @@ const fetchImage = async (
     const response = await fetchWithTimeout(url, { redirect: 'error' });
     const type = response.headers.get('content-type') ?? '';
     const extension = TYPE_REGEX.exec(type)?.groups?.['extension'];
-    const size = Number(response.headers.get('content-length') ?? 0);
 
-    if (extension === undefined || size > MAX_IMAGE_SIZE || !response.ok) {
+    if (extension === undefined || !response.ok) {
       await response.body?.cancel();
 
       return undefined;
     }
 
-    const attachment = Buffer.from(await response.arrayBuffer());
+    const attachment = Buffer.from(await readBody(response, MAX_IMAGE_SIZE));
 
-    return attachment.length === 0 || attachment.length > MAX_IMAGE_SIZE
+    return attachment.length === 0
       ? undefined
       : { attachment, name: `image-${index}.${extension}` };
   } catch (error) {

@@ -34,3 +34,33 @@ export const fetchWithTimeout = (
 
   return fetch(input, { ...init, headers, signal });
 };
+
+/**
+ * Read a response body without holding more than the allowed size in memory.
+ *
+ * @param response - The response to read.
+ * @param maxSize - The largest allowed size in bytes.
+ * @returns All of its bytes, once the download is complete.
+ */
+export const readBody = async (
+  response: Response,
+  maxSize: number,
+): Promise<Uint8Array> => {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+
+  const body = response.body ?? [];
+
+  for await (const chunk of body) {
+    size += chunk.byteLength;
+
+    // Leaving the loop also cancels the download.
+    if (size > maxSize) {
+      throw new Error('Response is too large');
+    }
+
+    chunks.push(chunk);
+  }
+
+  return new Uint8Array(Buffer.concat(chunks));
+};
