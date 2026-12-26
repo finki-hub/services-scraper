@@ -26,6 +26,7 @@ import {
 import { escapeDiscordText, truncateString } from '../../utils/components.js';
 import { ERROR_MESSAGES } from '../../utils/constants.js';
 import { fetchWithTimeout } from '../../utils/fetch.js';
+import { formatHtmlContent } from '../../utils/html-content.js';
 import { HttpError } from '../../utils/http-error.js';
 import {
   parseWordPressPage,
@@ -35,6 +36,10 @@ import {
 
 const API_BASE_URL = 'https://finki.ukim.mk/wp-json/wp/v2';
 const MAX_PAGE_SIZE = 100;
+// Leaves room for the text and links in a Discord message.
+const MAX_TITLE_LENGTH = 300;
+// Used by the site for posts without an image.
+const PLACEHOLDER_IMAGE = 'finki-default-featured-image';
 const MIGRATION_SNAPSHOT_KEY = 'wordpress-rest-cutover';
 const MigrationCutoffSchema = z.coerce.number().int().nonnegative();
 const PAGINATION_CHANGED_ERROR =
@@ -142,7 +147,9 @@ export abstract class WordPressStrategy implements ScraperStrategy {
   }
 
   protected getPostData(item: WordPressItem): PostData {
-    const title = escapeDiscordText(truncateString(this.getTitle(item)));
+    const title = escapeDiscordText(
+      truncateString(this.getTitle(item), MAX_TITLE_LENGTH),
+    );
     const textDisplayComponents = [
       new TextDisplayBuilder().setContent(
         this.includeContent
@@ -152,21 +159,24 @@ export abstract class WordPressStrategy implements ScraperStrategy {
     ];
 
     if (this.includeContent) {
-      const content = plainText(item.content?.rendered ?? '');
-      textDisplayComponents.push(
-        new TextDisplayBuilder().setContent(
-          content === ''
-            ? 'Нема опис.'
-            : escapeDiscordText(truncateString(content)),
-        ),
+      const { links, text } = formatHtmlContent(
+        item.content?.rendered ?? '',
+        item.link,
       );
+      textDisplayComponents.push(
+        new TextDisplayBuilder().setContent(text === '' ? 'Нема опис.' : text),
+      );
+
+      if (links !== '') {
+        textDisplayComponents.push(new TextDisplayBuilder().setContent(links));
+      }
     }
 
     const image = item._embedded?.['wp:featuredmedia']?.[0]?.source_url;
 
     return {
       component:
-        image === undefined
+        image === undefined || image.includes(PLACEHOLDER_IMAGE)
           ? new ContainerBuilder().addTextDisplayComponents(
               textDisplayComponents,
             )
