@@ -10,16 +10,24 @@ const MAX_SECTIONS_LENGTH = 3_000;
 export const createMentionComponent = (roleId: string) =>
   new TextDisplayBuilder().setContent(roleMention(roleId));
 
-export const truncateString = (str: string, maxLength = 500): string =>
-  str.length > maxLength ? `${str.slice(0, maxLength - 3)}...` : str;
+export const cutText = (text: string, length: number): string => {
+  const cut = text.slice(0, length);
 
-// Brackets in an address would end a masked link early.
+  // An emoji takes two characters, which must not be separated.
+  return cut.isWellFormed() ? cut : cut.slice(0, -1);
+};
+
+export const truncateString = (str: string, maxLength = 500): string =>
+  str.length > maxLength ? `${cutText(str, maxLength - 3)}...` : str;
+
+// Brackets and backslashes in an address would break a masked link.
 export const encodeLink = (url: string): string =>
   url
     .replaceAll('(', '%28')
     .replaceAll(')', '%29')
     .replaceAll('[', '%5B')
-    .replaceAll(']', '%5D');
+    .replaceAll(']', '%5D')
+    .replaceAll('\\', '%5C');
 
 // Matches only the @ of a Discord mention, so email addresses stay copyable.
 const MENTION_REGEX = /(?<=<)@|@(?=everyone|here)/gu;
@@ -27,6 +35,7 @@ const MENTION_REGEX = /(?<=<)@|@(?=everyone|here)/gu;
 export const escapeDiscordText = (text: string): string =>
   escapeMarkdown(
     text
+      .replaceAll('\\', '＼')
       .replaceAll('[', '［')
       .replaceAll(']', '］')
       .replaceAll('(', '（')

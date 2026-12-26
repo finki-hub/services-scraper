@@ -36,6 +36,8 @@ import {
 
 const API_BASE_URL = 'https://finki.ukim.mk/wp-json/wp/v2';
 const MAX_PAGE_SIZE = 100;
+// Leaves room for the text and links in a Discord message.
+const MAX_TITLE_LENGTH = 300;
 // Used by the site for posts without an image.
 const PLACEHOLDER_IMAGE = 'finki-default-featured-image';
 const MIGRATION_SNAPSHOT_KEY = 'wordpress-rest-cutover';
@@ -145,7 +147,9 @@ export abstract class WordPressStrategy implements ScraperStrategy {
   }
 
   protected getPostData(item: WordPressItem): PostData {
-    const title = escapeDiscordText(truncateString(this.getTitle(item)));
+    const title = escapeDiscordText(
+      truncateString(this.getTitle(item), MAX_TITLE_LENGTH),
+    );
     const textDisplayComponents = [
       new TextDisplayBuilder().setContent(
         this.includeContent

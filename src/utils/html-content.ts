@@ -1,27 +1,33 @@
 import * as cheerio from 'cheerio';
 import { hyperlink } from 'discord.js';
 
-import { encodeLink, escapeDiscordText, truncateString } from './components.js';
+import {
+  cutText,
+  encodeLink,
+  escapeDiscordText,
+  truncateString,
+} from './components.js';
 
 const MAX_VISIBLE_LENGTH = 500;
 // Addresses count towards Discord's limit of 4,000 characters per message.
-const MAX_TEXT_LENGTH = 1_700;
-const MAX_LINKS_LENGTH = 900;
+const MAX_TEXT_LENGTH = 1_500;
+const MAX_LINKS_LENGTH = 800;
 const MAX_LABEL_LENGTH = 80;
 const BLOCK_SELECTOR =
-  'blockquote, div, figure, h1, h2, h3, h4, h5, h6, hr, li, ol, p, pre, ul';
+  'article, aside, blockquote, dd, div, dl, dt, figure, footer, h1, h2, h3, h4, h5, h6, header, hr, main, ol, p, pre, section, ul';
 const DOCUMENT_REGEX = /\.(?:docx?|odt|pdf|pptx?|rar|xlsx?|zip)$/iu;
-const TRACKING_REGEX = /^(?:fbclid|gclid|utm_.+)$/u;
-const ADDRESS_REGEX = /^(?:https?:\/\/|w{3}\.)/iu;
+const TRACKING_REGEX = /^(?:fbclid|gclid|utm_[^=]+)(?:=|$)/u;
+const ADDRESS_REGEX = /https?:\/\/|\bw{3}\./iu;
 // Symbols that mark links, line breaks and list items in the text.
 const LINK = '␟';
 const BREAK = '␤';
 const ITEM = '␞';
-const MARKER_REGEX = /[␞␟␤]/gu;
+// They are removed from the page first, also when written as entities.
+const MARKER_REGEX = /[␞␟␤]|&#(?:x0*24(?:1e|1f|24)|0*92(?:46|47|52));?/giu;
 const LINK_REGEX = /␟(?<index>\d+)␟/u;
-const ITEM_START_REGEX = /␞[\s␤]+/gu;
-const LEADING_SPACE_REGEX = /^\s/u;
-const TRAILING_SPACE_REGEX = /\s$/u;
+const ITEM_START_REGEX = /␞[\s␞␤]+/gu;
+const EMPTY_ITEM_REGEX = /(?:^|\n)-$/u;
+const LINE_START_REGEX = /^(?:>|-#)/u;
 
 export type HtmlContent = {
   // Documents, and links that are missing from the text.
@@ -40,22 +46,44 @@ const parseUrl = (href: string, base: string): undefined | URL => {
     return undefined;
   }
 
-  const trackers = url.searchParams
-    .keys()
-    .filter((name) => TRACKING_REGEX.test(name))
-    .toArray();
+  const parameters = url.search.slice(1).split('&');
+  const kept = parameters.filter(
+    (parameter) => !TRACKING_REGEX.test(parameter),
+  );
 
-  for (const name of trackers) url.searchParams.delete(name);
+  // The rest of the query stays exactly as written.
+  if (kept.length < parameters.length) url.search = kept.join('&');
 
   return url;
 };
 
+const collapse = (text: string): string =>
+  text.replaceAll(/[\s␤]+/gu, ' ').trim();
+
 const decode = (text: string): string => {
   try {
-    return decodeURIComponent(text);
+    return collapse(decodeURIComponent(text));
   } catch {
     return text;
   }
+};
+
+// What separates a link from the text around it.
+const getEdges = (content: string): { after: string; before: string } => {
+  const lines = content.split(BREAK);
+  const first = lines.at(0) ?? '';
+  const last = lines.at(-1) ?? '';
+
+  return {
+    after:
+      lines.length > 1 && last.trim() === ''
+        ? BREAK
+        : last.slice(last.trimEnd().length),
+    before:
+      lines.length > 1 && first.trim() === ''
+        ? BREAK
+        : first.slice(0, first.length - first.trimStart().length),
+  };
 };
 
 const isDocument = ({ url }: Link): boolean =>
@@ -64,28 +92,31 @@ const isDocument = ({ url }: Link): boolean =>
 // Discord does not mask a link whose label is an address.
 const getLabel = (text: string, url: URL): string => {
   const path = url.pathname === '/' ? '' : decode(url.pathname);
-  const label =
-    text === '' || ADDRESS_REGEX.test(text) ? `${url.host}${path}` : text;
-
-  return truncateString(label, MAX_LABEL_LENGTH);
+  return text === '' || ADDRESS_REGEX.test(text) ? `${url.host}${path}` : text;
 };
 
 const formatLink = ({ label, url }: Link): string =>
   hyperlink(escapeDiscordText(label), encodeLink(url.href));
 
 const formatLinks = (links: Link[]): string => {
-  const unique = new Map(links.map((link) => [link.url.href, link]));
+  const listed = new Set<string>();
   const lines: string[] = [];
   let length = 0;
 
-  for (const link of unique.values()) {
+  for (const link of links) {
+    if (listed.has(link.url.href)) continue;
+
+    listed.add(link.url.href);
     const fileName = decode(link.url.pathname.split('/').at(-1) ?? '');
     const line = isDocument(link)
       ? `📄 ${formatLink({
           label: truncateString(fileName, MAX_LABEL_LENGTH),
           url: link.url,
         })}`
-      : `🔗 ${formatLink(link)}`;
+      : `🔗 ${formatLink({
+          label: truncateString(link.label, MAX_LABEL_LENGTH),
+          url: link.url,
+        })}`;
 
     if (length + line.length >= MAX_LINKS_LENGTH) continue;
 
@@ -96,56 +127,85 @@ const formatLinks = (links: Link[]): string => {
   return lines.join('\n');
 };
 
-// Tables are unreadable as text and can list students by name, so only their
-// links are kept.
 const readContent = (
   html: string,
   base: string,
-): { links: Link[]; text: string } => {
-  const $ = cheerio.load(html.replaceAll(MARKER_REGEX, ''));
+): { links: Link[]; tableLinks: Link[]; text: string } => {
+  // This parser keeps the text of a malformed table inside it, while the
+  // standard one moves it out.
+  const $ = cheerio.load(html.replaceAll(MARKER_REGEX, ''), {
+    xml: { decodeEntities: true, xmlMode: false },
+  });
   const links: Link[] = [];
+  const tableLinks: Link[] = [];
+
+  // Tables are unreadable as text and can list students by name, so only the
+  // addresses of their links are kept.
+  $('table a[href]').each((_, element) => {
+    const url = parseUrl($(element).attr('href') ?? '', base);
+
+    if (url !== undefined) tableLinks.push({ label: getLabel('', url), url });
+  });
+  $('script, style, table, br').replaceWith(BREAK);
+  $(BLOCK_SELECTOR).prepend(BREAK).append(BREAK).before(BREAK).after(BREAK);
 
   $('a[href]').each((_, element) => {
     const url = parseUrl($(element).attr('href') ?? '', base);
 
     if (url === undefined) return;
 
-    const label = $(element).text();
-    const link = {
-      label: getLabel(label.replaceAll(/\s+/gu, ' ').trim(), url),
-      url,
-    };
+    const content = $(element).text();
+    const label = collapse(content);
+    const link = { label: getLabel(label, url), url };
 
-    if (label.trim() === '' && !isDocument(link)) return;
+    if (label === '' && !isDocument(link)) return;
 
-    const before = LEADING_SPACE_REGEX.test(label) ? ' ' : '';
-    const after = TRAILING_SPACE_REGEX.test(label) ? ' ' : '';
+    const { after, before } = getEdges(content);
+    const marker = `${LINK}${links.length}${LINK}`;
     links.push(link);
-    $(element).replaceWith(
-      `${before}${LINK}${links.length - 1}${LINK}${after}`,
-    );
+    $(element).replaceWith(`${before}${marker}${after}`);
   });
-  $('script, style, table').replaceWith(BREAK);
-  $('br').replaceWith(BREAK);
-  $('li').prepend(ITEM);
-  $(BLOCK_SELECTOR).before(BREAK).after(BREAK);
 
-  const text = $('body')
+  $('li')
+    .filter((_, element) => collapse($(element).text()) === '')
+    .remove();
+  $('li').prepend(ITEM).before(BREAK).after(BREAK);
+
+  const text = $.root()
     .text()
     // A paragraph inside a list item stays on its line.
     .replaceAll(ITEM_START_REGEX, () => ITEM)
     .split(BREAK)
-    .map((line) => line.replaceAll(/\s+/gu, ' ').trim())
-    .filter((line) => line.replaceAll(ITEM, '') !== '')
+    .map((line) => collapse(line))
+    .filter((line) => line !== '')
     .join('\n');
 
-  return { links, text };
+  return { links, tableLinks, text };
 };
 
-// Converts the HTML of a post to Discord text that keeps its lines and links.
-export const formatHtmlContent = (html: string, base: string): HtmlContent => {
-  const { links, text } = readContent(html, base);
-  const shown = new Set<Link>();
+const formatLine = (line: string): string => {
+  const isItem = line.startsWith(ITEM);
+  const text = escapeDiscordText(
+    isItem ? line.slice(ITEM.length) : line,
+  ).replace(LINE_START_REGEX, String.raw`\$&`);
+
+  return isItem ? `- ${text}` : text;
+};
+
+const formatLines = (text: string): string =>
+  text
+    .split('\n')
+    .map((line) => formatLine(line))
+    .join('\n');
+
+const formatPart = (text: string, link: Link | undefined): string =>
+  link === undefined ? formatLines(text) : formatLink(link);
+
+const formatText = (
+  text: string,
+  links: Link[],
+): { formatted: string; shown: Set<string> } => {
+  const shown = new Set<string>();
   let formatted = '';
   let visibleLength = 0;
 
@@ -154,30 +214,41 @@ export const formatHtmlContent = (html: string, base: string): HtmlContent => {
     const link = place % 2 === 1 ? links[Number(part)] : undefined;
     const visible = link?.label ?? part;
     const remaining = MAX_VISIBLE_LENGTH - visibleLength;
-    const next =
-      link === undefined
-        ? escapeDiscordText(part.slice(0, remaining)).replaceAll(ITEM, '- ')
-        : formatLink(link);
-    const isCut =
-      visible.length > remaining ||
-      formatted.length + next.length > MAX_TEXT_LENGTH;
+    const next = formatPart(cutText(part, remaining), link);
+    const isTooLong = formatted.length + next.length > MAX_TEXT_LENGTH;
 
-    if (isCut) {
+    if (isTooLong || visible.length > remaining) {
       // A link is shown whole or not at all.
-      if (link === undefined) formatted += next;
-      formatted = `${formatted.slice(0, MAX_TEXT_LENGTH).trimEnd()}...`;
-      break;
+      if (link === undefined && !isTooLong) formatted += next;
+
+      // A list item without text would leave only its bullet.
+      const trimmed = formatted.trimEnd().replace(EMPTY_ITEM_REGEX, '');
+
+      return { formatted: trimmed === '' ? '' : `${trimmed}...`, shown };
     }
 
-    if (link !== undefined) shown.add(link);
+    if (link !== undefined) shown.add(link.url.href);
     formatted += next;
     visibleLength += visible.length;
   }
 
+  return { formatted, shown };
+};
+
+// Converts the HTML of a post to Discord text that keeps its lines and links.
+export const formatHtmlContent = (html: string, base: string): HtmlContent => {
+  const { links, tableLinks, text } = readContent(html, base);
+  const { formatted, shown } = formatText(text, links);
+  const allLinks = [...links, ...tableLinks];
+
+  // Documents come first, so that other links cannot push them out.
   return {
-    links: formatLinks(
-      links.filter((link) => isDocument(link) || !shown.has(link)),
-    ),
+    links: formatLinks([
+      ...allLinks.filter((link) => isDocument(link)),
+      ...allLinks.filter(
+        (link) => !isDocument(link) && !shown.has(link.url.href),
+      ),
+    ]),
     text: formatted,
   };
 };

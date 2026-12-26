@@ -50,10 +50,11 @@ describe('formatHtmlContent', () => {
   it('leaves out tables but keeps their links', () => {
     expect(
       format(
-        '<p>Одлука</p><table><tr><td>Име Презиме</td><td><a href="/a.pdf">Решение</a></td></tr></table>',
+        '<p>Одлука</p><table><tr><td>Име Презиме</td><td><a href="/a.pdf">Друго Име</a> <a href="/b/">Трето Име</a></td></tr></table><a href="/c/"><table><tr><td>Четврто Име</td></tr></table></a>',
       ),
     ).toStrictEqual({
-      links: '📄 [a.pdf](https://finki.ukim.mk/a.pdf)',
+      links:
+        '📄 [a.pdf](https://finki.ukim.mk/a.pdf)\n🔗 [finki.ukim.mk/b/](https://finki.ukim.mk/b/)',
       text: 'Одлука',
     });
   });
@@ -75,7 +76,95 @@ describe('formatHtmlContent', () => {
       ).join(' '),
     );
 
-    expect(text.length + links.length).toBeLessThan(2_700);
+    expect(text.length + links.length).toBeLessThan(2_400);
     expect(text.slice(-4)).toBe(')...');
+  });
+
+  it('leaves out the text of malformed tables', () => {
+    expect(
+      format(
+        '<p>Одлука</p><table>Прво Име<tr>Второ Име<a href="/b/">Трето Име</a><td>Четврто Име</td></tr></table><p>крај</p><table><tr><td>Петто Име',
+      ),
+    ).toStrictEqual({
+      links: '🔗 [finki.ukim.mk/b/](https://finki.ukim.mk/b/)',
+      text: 'Одлука\nкрај',
+    });
+  });
+
+  it('removes only trackers from an address', () => {
+    expect(
+      format('<a href="https://a.mk/?q=a%20b&fbclid=1&flag">л</a>').text,
+    ).toBe('[л](https://a.mk/?q=a%20b&flag)');
+  });
+
+  it('cuts the text without a broken emoji or an empty item', () => {
+    expect(format(`<p>${'а'.repeat(499)}😀</p>`).text).toBe(
+      `${'а'.repeat(499)}...`,
+    );
+    expect(
+      format(`<p>${'а'.repeat(498)}</p><ul><li>ставка</li></ul>`).text,
+    ).toBe(`${'а'.repeat(498)}...`);
+  });
+
+  it('escapes Markdown at the start of every line and in links', () => {
+    expect(
+      format(
+        String.raw`<p>&gt;&gt;&gt; цитат</p><p>-# ситно</p><ul><li># наслов</li></ul><p>крај\<a href="https://a.mk/?q=\">линк\</a></p>`,
+      ).text,
+    ).toBe(
+      String.raw`\>>> цитат
+\-# ситно
+- \# наслов
+крај＼[линк＼](https://a.mk/?q=%5C)`,
+    );
+  });
+
+  it('keeps words and lines apart around and inside links', () => {
+    expect(
+      format(
+        'почеток<a href="https://a.mk/1">\n<p>прв<br>ред</p>\n</a><a href="https://a.mk/2"><div>втор</div></a><a href="https://a.mk/x%0Ay.pdf"></a>',
+      ),
+    ).toStrictEqual({
+      links: '📄 [x y.pdf](https://a.mk/x%0Ay.pdf)',
+      text: 'почеток\n[прв ред](https://a.mk/1)\n[втор](https://a.mk/2)\n[a.mk/x y.pdf](https://a.mk/x%0Ay.pdf)',
+    });
+  });
+
+  it('does not carry the bullet of an empty or nested item over', () => {
+    expect(
+      format(
+        '<ul><li> </li><li><ul><li>една</li></ul></li><li><br></li></ul><p>пасус</p>',
+      ).text,
+    ).toBe('- една\nпасус');
+  });
+
+  it('does not read its own markers from the page', () => {
+    expect(format('<p>а&#x241F;0&#x241F;б&#9252;в&#x241E;г</p>').text).toBe(
+      'а0бвг',
+    );
+  });
+
+  it('lists documents before other links, and no link that is shown', () => {
+    const shown = '<a href="https://a.mk/shown">прикажан</a>';
+    const others = Array.from(
+      { length: 30 },
+      (_, index) => `<a href="https://a.mk/${index}/${'x'.repeat(60)}">л</a>`,
+    ).join('');
+    const { links } = format(
+      `<p>${shown}</p><p>${'а'.repeat(600)}</p>${shown}${others}<a href="/a.pdf">д</a>`,
+    );
+
+    expect(links.split('](', 1)).toStrictEqual(['📄 [a.pdf']);
+    expect(links).not.toContain('a.mk/shown');
+  });
+
+  it('shortens long link labels only in the list', () => {
+    const label = 'збор '.repeat(30).trim();
+    const link = `<a href="https://a.mk/1">${label}</a>`;
+
+    expect(format(link).text).toBe(`[${label}](https://a.mk/1)`);
+    expect(format(`<p>${'а'.repeat(600)}</p>${link}`).links).toBe(
+      `🔗 [${label.slice(0, 77)}...](https://a.mk/1)`,
+    );
   });
 });
