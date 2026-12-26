@@ -98,7 +98,7 @@ describe('NewCoursesStrategy', () => {
     await expect(run(SITE)).resolves.toStrictEqual([]);
     await expect(run(SITE)).resolves.toStrictEqual([]);
 
-    expect(cache.seen).toStrictEqual(new Set(['2', '3']));
+    expect(cache.seen).toStrictEqual(new Set(['1', '2', '3', '4']));
   });
 
   it('announces a new course once, and not a renamed one', async () => {
@@ -131,6 +131,31 @@ describe('NewCoursesStrategy', () => {
     expect(posts).toHaveLength(1);
     expect(posts[0]).toContain(NEXT_SUMMER);
     expect(posts[0]).toContain('Калкулус');
+  });
+
+  it('ignores moved courses and older ones that appear later', async () => {
+    await run({ ...SITE, [WINTER]: { ...SITE[WINTER], 9: 'Нов курс' } });
+
+    await expect(
+      run({ [SUMMER]: { ...SITE[SUMMER], ...SITE[WINTER] } }),
+    ).resolves.toStrictEqual([]);
+    await expect(
+      run({ ...SITE, [NEXT_SUMMER]: { 8: 'Архивиран курс' } }),
+    ).resolves.toStrictEqual([]);
+  });
+
+  it('announces a course in any category once, even if it is moved', async () => {
+    await run(SITE);
+    const course = { 5: 'Нови информации' };
+    const posts = await run({
+      ...SITE,
+      Информативни: { ...SITE['Информативни'], ...course },
+    });
+
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toContain('Нови курсеви: Информативни');
+
+    await expect(run({ ...SITE, [WINTER]: course })).resolves.toStrictEqual([]);
   });
 
   it('splits many courses into posts without losing any', async () => {

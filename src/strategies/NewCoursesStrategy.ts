@@ -23,17 +23,15 @@ import { ERROR_MESSAGES } from '../utils/constants.js';
 import { fetchWithTimeout } from '../utils/fetch.js';
 import { HttpError } from '../utils/http-error.js';
 
-const BASELINE_SNAPSHOT_KEY = 'courses-baseline';
-const SEMESTER_REGEX = /^\d{4}-\d{2} /u;
-// The next semester is prepared while the current one is still in use.
-const CHECKED_SEMESTERS = 2;
+// The highest course ID on the first run.
+const BASELINE_SNAPSHOT_KEY = 'courses-baseline-id';
 // Lists are split into pages of 20 by default.
 const PAGE_SIZE = 1_000;
 const MAX_NAME_LENGTH = 300;
 const MAX_LIST_LENGTH = 3_000;
 
+type Category = { name: string; url: string };
 type Course = { id: string; name: string; url: string };
-type Semester = { id: number; name: string; url: string };
 
 const normalize = (text: string): string =>
   text.replaceAll(/\s+/gu, ' ').trim();
@@ -53,27 +51,20 @@ const fetchCategory = async (link: string): Promise<cheerio.CheerioAPI> => {
   return cheerio.load(await response.text());
 };
 
-const fetchSemesters = async (link: string): Promise<Semester[]> => {
+const fetchCategories = async (link: string): Promise<Category[]> => {
   const $ = await fetchCategory(link);
 
   return $('.categoryname a[href]')
     .map((_, element) => {
       const url = new URL($(element).attr('href') ?? '', link);
 
-      return {
-        id: Number(url.searchParams.get('categoryid')),
-        name: normalize($(element).text()),
-        url: url.href,
-      };
+      return { name: normalize($(element).text()), url: url.href };
     })
-    .filter((_, { id, name }) => id > 0 && SEMESTER_REGEX.test(name))
-    .toArray()
-    .toSorted((left, right) => right.id - left.id)
-    .slice(0, CHECKED_SEMESTERS);
+    .toArray();
 };
 
-const fetchCourses = async (semester: Semester): Promise<Course[]> => {
-  const $ = await fetchCategory(semester.url);
+const fetchCourses = async (category: Category): Promise<Course[]> => {
+  const $ = await fetchCategory(category.url);
 
   return $('.coursebox[data-courseid]')
     .map((_, element) => {
@@ -82,7 +73,7 @@ const fetchCourses = async (semester: Semester): Promise<Course[]> => {
       return {
         id: $(element).attr('data-courseid') ?? '',
         name: normalize($link.text()),
-        url: new URL($link.attr('href') ?? '', semester.url).href,
+        url: new URL($link.attr('href') ?? '', category.url).href,
       };
     })
     .filter((_, { id, name }) => id !== '' && name !== '')
@@ -91,7 +82,7 @@ const fetchCourses = async (semester: Semester): Promise<Course[]> => {
 
 // Hundreds of courses can be created at once, so each post lists many of them.
 const createPosts = (
-  semester: Semester,
+  category: Category,
   courses: Course[],
   accentColor: number | undefined,
 ): PostData[] => {
@@ -115,8 +106,8 @@ const createPosts = (
         display.setContent(
           heading(
             hyperlink(
-              `Нови курсеви: ${escapeDiscordText(semester.name)}`,
-              encodeLink(semester.url),
+              `Нови курсеви: ${escapeDiscordText(category.name)}`,
+              encodeLink(category.url),
             ),
             HeadingLevel.Two,
           ),
@@ -131,7 +122,8 @@ const createPosts = (
 };
 
 /**
- * Announces courses created on Courses for the two latest semesters.
+ * Announces courses created on Courses, in any category. IDs only increase, so
+ * older courses that are moved or shown again are not mistaken for new ones.
  */
 export class NewCoursesStrategy implements ScraperStrategy {
   public async getChanges({
@@ -139,40 +131,48 @@ export class NewCoursesStrategy implements ScraperStrategy {
     link,
     scraperId,
   }: StrategyContext): Promise<StrategyResult> {
-    const semesters = await fetchSemesters(link);
+    const categories = await fetchCategories(link);
     const lists = await Promise.all(
-      semesters.map(async (semester) => ({
-        courses: await fetchCourses(semester),
-        semester,
+      categories.map(async (category) => ({
+        category,
+        courses: await fetchCourses(category),
       })),
     );
     const ids = lists.flatMap(({ courses }) => courses.map(({ id }) => id));
 
-    // A semester may still be empty, but not all of them.
+    // A category may be empty, but not all of them.
     if (ids.length === 0) {
       throw new Error(ERROR_MESSAGES.postsNotFound);
     }
 
-    const isBaseline =
-      getSnapshot(scraperId, BASELINE_SNAPSHOT_KEY) === undefined;
+    const baseline = getSnapshot(scraperId, BASELINE_SNAPSHOT_KEY);
     const seenIds = getSeenPostIds(scraperId);
 
     return {
       commit: () => {
         markPostsSeen(scraperId, ids);
 
-        if (isBaseline) setSnapshot(scraperId, BASELINE_SNAPSHOT_KEY, 'done');
+        if (baseline === undefined) {
+          setSnapshot(
+            scraperId,
+            BASELINE_SNAPSHOT_KEY,
+            String(Math.max(...ids.map(Number))),
+          );
+        }
       },
       itemsFound: ids.length,
-      posts: isBaseline
-        ? []
-        : lists.flatMap(({ courses, semester }) =>
-            createPosts(
-              semester,
-              courses.filter(({ id }) => !seenIds.has(id)),
-              accentColor,
+      posts:
+        baseline === undefined
+          ? []
+          : lists.flatMap(({ category, courses }) =>
+              createPosts(
+                category,
+                courses.filter(
+                  ({ id }) => !seenIds.has(id) && Number(id) > Number(baseline),
+                ),
+                accentColor,
+              ),
             ),
-          ),
     };
   }
 }
