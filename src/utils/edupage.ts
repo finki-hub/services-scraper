@@ -219,19 +219,37 @@ const getChangedFields = (
       : `${FIELD_LABELS[field]}: ~~${previousValue}~~ → ${currentValue}`;
   }).filter((part) => part !== '');
 
-const formatEntryLine = (
-  card: ResolvedCard,
-  parts: string[],
-  separator: string,
-): string => {
+const formatLesson = (card: ResolvedCard): string => {
   const label = formatLessonLabel(card);
   const details = joinWithinLimit(
-    parts,
-    separator,
+    getCardDetails(card),
+    ', ',
     MAX_LINE_LENGTH - label.length,
   );
 
   return `${label}: ${details}`;
+};
+
+// A subject can have several lessons a week, so the day and time tell which one
+// changed, unless they are what changed.
+const formatChangedLesson = (
+  previousCard: ResolvedCard,
+  currentCard: ResolvedCard,
+): string => {
+  const slot = (['day', 'period'] as const)
+    .filter(
+      (field) =>
+        currentCard[field] !== '' && previousCard[field] === currentCard[field],
+    )
+    .map((field) => formatFieldValue(currentCard, field));
+  const label = formatLessonLabel(currentCard);
+  const details = joinWithinLimit(
+    getChangedFields(previousCard, currentCard),
+    '; ',
+    MAX_LINE_LENGTH - label.length,
+  );
+
+  return `${[label, ...slot].join(', ')}: ${details}`;
 };
 
 const formatTimetable = (title: string, timetable: TimetableInfo): string => {
@@ -303,7 +321,7 @@ const sortByCard = <T>(items: T[], getCard: (item: T) => ResolvedCard): T[] =>
 const toEntries = (cards: ResolvedCard[], label: string): ChangeEntry[] =>
   sortByCard(cards, (card) => card).map((card) => ({
     label,
-    text: formatEntryLine(card, getCardDetails(card), ', '),
+    text: formatLesson(card),
   }));
 
 const getChangeEntries = ({ added, removed }: CardDiff): ChangeEntry[] => {
@@ -341,11 +359,7 @@ const getChangeEntries = ({ added, removed }: CardDiff): ChangeEntry[] => {
     ([, currentCard]) => currentCard,
   ).map(([previousCard, currentCard]) => ({
     label: CHANGED_LABEL,
-    text: formatEntryLine(
-      currentCard,
-      getChangedFields(previousCard, currentCard),
-      '; ',
-    ),
+    text: formatChangedLesson(previousCard, currentCard),
   }));
 
   return [
