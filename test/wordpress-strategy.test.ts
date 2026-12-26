@@ -420,6 +420,40 @@ describe('WordPress content validation and rendering', () => {
     );
   });
 
+  it('posts the text and links of an announcement without the placeholder image', async () => {
+    cacheMocks.getSeenPostIds.mockReturnValue(new Set());
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json([
+        createApiItem({
+          _embedded: {
+            'wp:featuredmedia': [
+              {
+                // eslint-disable-next-line camelcase -- WordPress REST API field name
+                source_url:
+                  'https://finki.ukim.mk/wp-content/uploads/2025/12/finki-default-featured-image.jpg',
+              },
+            ],
+          },
+          content: { rendered: '<p>На <a href="/lista.pdf">линк</a></p>' },
+        }),
+      ]),
+    );
+    const { AnnouncementsStrategy } =
+      await import('../src/strategies/AnnouncementsStrategy.js');
+
+    const { posts } = await new AnnouncementsStrategy().getChanges({
+      cookie: undefined,
+      link: 'ignored',
+      maxPosts: 5,
+      scraperId: 'announcements',
+    });
+    const serialized = JSON.stringify(posts[0]);
+
+    expect(serialized).toContain('На [линк](https://finki.ukim.mk/lista.pdf)');
+    expect(serialized).toContain('📄 [lista.pdf]');
+    expect(serialized).not.toContain('finki-default-featured-image');
+  });
+
   it('rejects malformed WordPress responses instead of treating them as no changes', async () => {
     cacheMocks.getSeenPostIds.mockReturnValue(new Set());
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
