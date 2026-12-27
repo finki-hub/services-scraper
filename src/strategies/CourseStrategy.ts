@@ -13,7 +13,11 @@ import { Service } from 'finki-auth';
 import type { CheerioElement as Element } from '../lib/Html.js';
 import type { PostData } from '../lib/Post.js';
 
-import { escapeDiscordText, truncateString } from '../utils/components.js';
+import {
+  escapeDiscordText,
+  escapeLinkText,
+  truncateString,
+} from '../utils/components.js';
 import { formatHtmlContent } from '../utils/html-content.js';
 import { HtmlStrategy } from './base/HtmlStrategy.js';
 
@@ -54,9 +58,7 @@ export class CourseStrategy extends HtmlStrategy {
 
     const $authorAnchor = $element.find('div.mb-3 a');
 
-    const authorName = escapeDiscordText(
-      truncateString($authorAnchor.text().trim() || '?', 100),
-    );
+    const authorName = truncateString($authorAnchor.text().trim() || '?', 100);
     const authorLink = $authorAnchor.attr('href') ?? null;
 
     const { links, text } = formatHtmlContent(
@@ -67,20 +69,20 @@ export class CourseStrategy extends HtmlStrategy {
     // A section holds at most three texts.
     const content = [text, links].filter((part) => part !== '').join('\n\n');
 
-    const title = escapeDiscordText(
-      truncateString($element.find('h4 > a:last-of-type').text().trim() || '?'),
+    const title = truncateString(
+      $element.find('h4 > a:last-of-type').text().trim() || '?',
     );
 
     const textDisplayComponents = [
       new TextDisplayBuilder().setContent(
         authorLink === null
-          ? bold(authorName)
-          : bold(hyperlink(authorName, authorLink)),
+          ? bold(escapeDiscordText(authorName))
+          : bold(hyperlink(escapeLinkText(authorName), authorLink)),
       ),
       new TextDisplayBuilder().setContent(
         link === null
-          ? heading(title, HeadingLevel.Three)
-          : heading(hyperlink(title, link), HeadingLevel.Three),
+          ? heading(escapeDiscordText(title), HeadingLevel.Three)
+          : heading(hyperlink(escapeLinkText(title), link), HeadingLevel.Three),
       ),
       ...(content === '' ? [] : [new TextDisplayBuilder().setContent(content)]),
     ];

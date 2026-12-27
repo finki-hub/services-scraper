@@ -5,6 +5,7 @@ import {
   cutWords,
   encodeLink,
   escapeDiscordText,
+  escapeLinkText,
   truncateString,
 } from './components.js';
 
@@ -114,7 +115,7 @@ const getLabel = (text: string, url: URL): string => {
 };
 
 const formatLink = ({ label, url }: Link): string =>
-  hyperlink(escapeDiscordText(label), encodeLink(url.href));
+  hyperlink(escapeLinkText(label), encodeLink(url.href));
 
 const formatListedLink = (link: Link): string => {
   if (isDocument(link)) {

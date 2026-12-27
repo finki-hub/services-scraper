@@ -105,7 +105,11 @@ describe('NewCoursesStrategy', () => {
     await run(SITE);
     const site = {
       ...SITE,
-      [WINTER]: { 3: 'Ново име', 5: 'Веб дизајн [2026-2027]' },
+      [WINTER]: {
+        3: 'Ново име',
+        5: 'Веб дизајн [2026-2027]',
+        6: 'AutoML-2026/2027/Z',
+      },
     };
     const posts = await run(site);
 
@@ -114,6 +118,7 @@ describe('NewCoursesStrategy', () => {
     expect(posts[0]).toContain(
       `- [Веб дизајн ［2026-2027］](${BASE}/view.php?id=5)`,
     );
+    expect(posts[0]).toContain(`- [AutoML](${BASE}/view.php?id=6)`);
     expect(posts[0]).not.toContain('Ново име');
 
     await expect(run(site)).resolves.toStrictEqual([]);

@@ -10,7 +10,7 @@ import {
 import type { Exam } from './exam-spreadsheet.js';
 
 import {
-  escapeDiscordText,
+  escapeLinkText,
   formatSections,
   truncateString,
 } from './components.js';
@@ -180,7 +180,7 @@ export const createExamUpdateComponent = (
       text.setContent(
         heading(
           hyperlink(
-            truncateString(escapeDiscordText(title), MAX_TITLE_LENGTH),
+            escapeLinkText(truncateString(title, MAX_TITLE_LENGTH)),
             link,
           ),
           HeadingLevel.Two,

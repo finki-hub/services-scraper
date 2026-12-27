@@ -269,6 +269,25 @@ describe('PartnersStrategy', () => {
     expect(strategy.getId($element)).toBe('Example Company');
   });
 
+  it('shows the tier of a partner apart from its name', async () => {
+    vi.doMock(configModulePath, () => ({
+      getConfigProperty: () => {},
+    }));
+
+    const { PartnersStrategy } =
+      await import('../src/strategies/PartnersStrategy.js');
+    const $element = loadElement(
+      '<div class="card"><a href="https://a.mk">Златен партнер Пример_1</a></div>',
+      'div',
+    );
+    const post = new PartnersStrategy().getPostData($element);
+    const strings = collectStrings(post.component.toJSON()).join('\n');
+
+    expect(post.id).toBe('Златен партнер Пример_1');
+    expect(strings).toContain('[Примерˍ1](https://a.mk)');
+    expect(strings).toContain('Нов златен партнер на ФИНКИ');
+  });
+
   it('normalizes A1 partner links to a stable ID and display name', async () => {
     vi.doMock(configModulePath, () => ({
       getConfigProperty: () => {},
