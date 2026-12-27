@@ -95,6 +95,73 @@ describe('formatHtmlContent', () => {
     ).toBe('[real.example/a](https://www.real.example/a)');
   });
 
+  it('says that a table is on the page, unless the text is cut', () => {
+    const table = '<table><tr><td>Име Презиме</td></tr></table>';
+    const options = { maxLength: 20, moreUrl: BASE };
+    const note = `📊 [Табелата е на страницата](${BASE})`;
+
+    expect(formatHtmlContent(table, BASE, options)).toStrictEqual({
+      links: note,
+      text: '',
+    });
+    expect(
+      formatHtmlContent(`<p>Одлука</p>${table}${table}`, BASE, options).links,
+    ).toBe(`📊 [Табелите се на страницата](${BASE})`);
+    expect(
+      formatHtmlContent(`<p>${'збор '.repeat(9)}</p>${table}`, BASE, options)
+        .links,
+    ).toBe('');
+    expect(
+      formatHtmlContent(
+        '<table><tr><td><a href="/a.pdf">Листа</a></td></tr></table>',
+        BASE,
+        options,
+      ).links,
+    ).toBe('📄 [a.pdf](https://finki.ukim.mk/a.pdf)');
+  });
+
+  it('keeps headings bold', () => {
+    expect(
+      format(
+        '<h3><strong>Кој може?</strong></h3><p>Сите <b>студенти</b>.</p><p><strong>Рок:<br>Краен</strong> датум</p><p><b><a href="/a/">Линк</a></b></p><ul><li><b>ставка</b></li></ul>',
+      ).text,
+    ).toBe(
+      '**Кој може?**\nСите студенти.\n**Рок:**\nКраен датум\n[Линк](https://finki.ukim.mk/a/)\n- ставка',
+    );
+  });
+
+  it('does not make greetings bold, or end with a heading', () => {
+    expect(
+      formatHtmlContent(
+        '<p><b>Почитувани,</b></p><p>Прв ред</p><p>Втор ред</p><p><b>Рок за пријава</b></p><p>Утре</p>',
+        BASE,
+        { maxLength: 40 },
+      ).text,
+    ).toBe('Почитувани,\nПрв ред\nВтор ред...');
+  });
+
+  it('does not make a text bold when most of it is', () => {
+    expect(format('<b>Прв</b><br><b>Втор</b><br>трет').text).toBe(
+      'Прв\nВтор\nтрет',
+    );
+  });
+
+  it('turns typed lists into lists', () => {
+    expect(
+      format('<p>Бараме:<br>– еден<br>• <a href="/a/">два</a><br>-три</p>')
+        .text,
+    ).toBe('Бараме:\n- еден\n- [два](https://finki.ukim.mk/a/)\n-три');
+    expect(format('<p>Ред<br>– еден</p>').text).toBe('Ред\n– еден');
+  });
+
+  it('links to embedded videos', () => {
+    expect(
+      format(
+        '<p>Водич</p><iframe src="https://www.youtube.com/embed/JIKpgmaFuYQ?si=x"></iframe><iframe src="https://example.com/embed/JIKpgmaFuYQ"></iframe>',
+      ).links,
+    ).toBe('🔗 [Видео](https://www.youtube.com/watch?v=JIKpgmaFuYQ)');
+  });
+
   it('leaves out tables but keeps their links', () => {
     expect(
       format(
