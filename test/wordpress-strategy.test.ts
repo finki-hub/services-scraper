@@ -34,6 +34,10 @@ const createApiItem = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+const createContent = (name: string) => ({
+  rendered: `<p>Text</p><img src="https://finki.ukim.mk/wp-content/uploads/${name}.jpg">`,
+});
+
 const createCard = (slug: string, date: string, place: string) =>
   `<a class="events-page__card" href="https://finki.ukim.mk/events/${slug}/"><span class="events-page__card-date">${date}</span><span class="home-event-card__location-text"> ${place} </span></a>`;
 
@@ -427,6 +431,29 @@ describe('WordPress content validation and rendering', () => {
     expect(serialized).toContain(
       'https://finki.ukim.mk/wp-content/uploads/item.jpg',
     );
+  });
+
+  it('shows the pictures in the content, and the thumbnail only when it is another one', async () => {
+    cacheMocks.getSeenPostIds.mockReturnValue(new Set());
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json([
+        createApiItem({ content: createContent('other'), id: 1 }),
+        createApiItem({ content: createContent('item-300x200'), id: 2 }),
+      ]),
+    );
+    const { JobsStrategy } = await import('../src/strategies/JobsStrategy.js');
+    const { posts } = await new JobsStrategy().getChanges({
+      cookie: undefined,
+      link: 'ignored',
+      maxPosts: 5,
+      scraperId: 'jobs',
+    });
+    const [same, other] = posts.map((post) => JSON.stringify(post));
+
+    expect(other).toContain('uploads/other.jpg');
+    expect(other).toContain('"accessory"');
+    expect(same).toContain('uploads/item-300x200.jpg');
+    expect(same).not.toContain('"accessory"');
   });
 
   it('posts the text and links of an announcement without the placeholder image', async () => {
