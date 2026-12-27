@@ -69,6 +69,25 @@ export const formatCountdown = (
   return `<t:${seconds}:R>`;
 };
 
+const weekdayFormat = new Intl.DateTimeFormat('mk-MK', {
+  timeZone: 'UTC',
+  weekday: 'long',
+});
+
+// An ISO date as it is written in Macedonian, with its day of the week.
+export const formatDay = (date: string): string => {
+  const text = date.split('-').toReversed().join('.');
+  // eslint-disable-next-line unicorn/prefer-temporal -- Temporal is unavailable in the supported Node runtime
+  const time = Date.parse(`${date}T00:00:00.000Z`);
+
+  // A day that does not exist can be read as one in the next month.
+  return Number.isNaN(time) ||
+    // eslint-disable-next-line unicorn/prefer-temporal -- Temporal is unavailable in the supported Node runtime
+    new Date(time).toISOString().slice(0, 10) !== date
+    ? text
+    : `${weekdayFormat.format(time)}, ${text}`;
+};
+
 export const addDays = (date: string, days: number): string => {
   // eslint-disable-next-line unicorn/prefer-temporal -- Temporal is unavailable in the supported Node runtime
   const result = new Date(`${date}T00:00:00Z`);

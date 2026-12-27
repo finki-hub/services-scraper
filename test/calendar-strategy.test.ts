@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CalendarStrategy } from '../src/strategies/CalendarStrategy.js';
-import { parseCalendar } from '../src/utils/calendar.js';
+import { formatDay, parseCalendar } from '../src/utils/calendar.js';
 
 const cache = vi.hoisted(() => ({ snapshots: new Map<string, string>() }));
 
@@ -150,6 +150,14 @@ describe('calendar parsing', () => {
   });
 });
 
+describe('calendar dates', () => {
+  it('adds the day of the week only to dates that exist', () => {
+    expect(formatDay('2027-01-09')).toBe('сабота, 09.01.2027');
+    expect(formatDay('2027-02-30')).toBe('30.02.2027');
+    expect(formatDay('2027-13-01')).toBe('01.13.2027');
+  });
+});
+
 describe('calendar notifications', () => {
   it('records the calendar silently', async () => {
     vi.setSystemTime('2027-01-05T12:00:00Z');
@@ -178,10 +186,12 @@ describe('calendar notifications', () => {
     expect(messages).toHaveLength(1);
     expect(messages[0]).toContain('https://example.test/calendar.html');
     expect(messages[0]).toContain(
-      '**Прва испитна сесија**: ~~18.01.2027 - 12.02.2027~~ → 25.01.2027 - 19.02.2027',
+      '**Прва испитна сесија**: ~~понеделник, 18.01.2027 - петок, 12.02.2027~~ → понеделник, 25.01.2027 - петок, 19.02.2027',
     );
-    expect(messages[0]).toContain('**Упис**: 01.02.2027 - 12.02.2027');
-    expect(messages[0]).toContain('**Неработен ден**: 01.01.2027');
+    expect(messages[0]).toContain(
+      '**Упис**: понеделник, 01.02.2027 - петок, 12.02.2027',
+    );
+    expect(messages[0]).toContain('**Неработен ден**: петок, 01.01.2027');
     expect(messages[0]).not.toContain('Колоквиумска');
   });
 
@@ -269,7 +279,7 @@ describe('calendar notifications', () => {
     expect(messages).toHaveLength(1);
     expect(messages[0]).toContain('Наскоро започнува');
     expect(messages[0]).toContain(
-      '**Колоквиумска недела**: 09.01.2027 - 16.01.2027',
+      '**Колоквиумска недела**: сабота, 09.01.2027 - сабота, 16.01.2027 (<t:1799449200:R>)',
     );
     expect(messages[0]).not.toContain('Прва испитна сесија');
 
