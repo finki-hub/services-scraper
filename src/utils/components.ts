@@ -60,6 +60,29 @@ export const escapeDiscordText = (text: string): string =>
     },
   ).replaceAll(MENTION_REGEX, '@\u{200B}');
 
+// Discord shows backslashes in the text of a link instead of using them to
+// escape, so symbols that would format it are replaced with similar ones.
+// Underscores between Latin letters or digits do not format anything.
+const LINK_TEXT_REGEX =
+  /[*[\\\]`]|~{2,}|\|{2,}|(?<![\dA-Za-z])_|_(?![\dA-Za-z])/gu;
+const LINK_TEXT_SYMBOLS: Readonly<Record<string, string>> = {
+  '*': '∗',
+  '[': '［',
+  '\\': '＼',
+  ']': '］',
+  _: 'ˍ',
+  '`': 'ˋ',
+  '|': '∣',
+  '~': '∼',
+};
+
+export const escapeLinkText = (text: string): string =>
+  text
+    .replaceAll(LINK_TEXT_REGEX, (symbols) =>
+      (LINK_TEXT_SYMBOLS[symbols.charAt(0)] ?? '').repeat(symbols.length),
+    )
+    .replaceAll(MENTION_REGEX, '@\u{200B}');
+
 // Labelled lists that fit in one message; the rest is only counted.
 export const formatSections = (
   sections: ReadonlyArray<readonly [label: string, entries: string[]]>,

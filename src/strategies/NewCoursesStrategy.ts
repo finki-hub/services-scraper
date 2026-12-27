@@ -16,7 +16,7 @@ import {
 } from '../utils/cache.js';
 import {
   encodeLink,
-  escapeDiscordText,
+  escapeLinkText,
   truncateString,
 } from '../utils/components.js';
 import { ERROR_MESSAGES } from '../utils/constants.js';
@@ -29,6 +29,8 @@ const BASELINE_SNAPSHOT_KEY = 'courses-baseline-id';
 const PAGE_SIZE = 1_000;
 const MAX_NAME_LENGTH = 300;
 const MAX_LIST_LENGTH = 3_000;
+// The semester at the end of a name, which its category already says.
+const SEMESTER_REGEX = /-\d{4}\/\d{4}\/[LZ]$/u;
 
 type Category = { name: string; url: string };
 type Course = { id: string; name: string; url: string };
@@ -89,7 +91,12 @@ const createPosts = (
   const lists: string[] = [];
 
   for (const { name, url } of courses) {
-    const text = escapeDiscordText(truncateString(name, MAX_NAME_LENGTH));
+    const text = escapeLinkText(
+      truncateString(
+        name.replace(SEMESTER_REGEX, '').trimEnd(),
+        MAX_NAME_LENGTH,
+      ),
+    );
     const line = `- ${hyperlink(text, encodeLink(url))}`;
     const list = lists.at(-1);
 
@@ -106,7 +113,7 @@ const createPosts = (
         display.setContent(
           heading(
             hyperlink(
-              `Нови курсеви: ${escapeDiscordText(category.name)}`,
+              `Нови курсеви: ${escapeLinkText(category.name)}`,
               encodeLink(category.url),
             ),
             HeadingLevel.Two,

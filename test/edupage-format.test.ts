@@ -270,6 +270,22 @@ describe('createTimetableUpdateComponent formatting and limits', () => {
     expect(content).not.toContain('Изменети часови');
   });
 
+  it('lists a subject once for its lectures and exercises', () => {
+    const removed = Array.from({ length: 40 }, (_, index) =>
+      card(
+        `*${index}`,
+        ['Math (п)', 'Math(ав)', 'Math  (п+ав)'][index % 3] ?? '',
+        {
+          classes: [`Група ${index}`],
+        },
+      ),
+    );
+
+    expect(renderChanges({ added: [], removed })).toContain(
+      '**Засегнати предмети:** Math"',
+    );
+  });
+
   it('counts the changes that do not fit in the message', () => {
     const removed = Array.from({ length: 15 }, (_, index) =>
       card(`*${index}`, fill(`${index}`), {

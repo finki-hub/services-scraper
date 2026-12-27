@@ -7,7 +7,11 @@ import {
   SeparatorSpacingSize,
 } from 'discord.js';
 
-import { escapeDiscordText, truncateString } from './components.js';
+import {
+  escapeDiscordText,
+  escapeLinkText,
+  truncateString,
+} from './components.js';
 
 const MAX_CONTENT_LENGTH = 1_000;
 
@@ -42,7 +46,6 @@ export const createThesisContainer = ({
   url,
 }: CreateThesisContainerParams): ContainerBuilder => {
   const container = new ContainerBuilder();
-  const titleText = escapeDiscordText(title);
 
   if (accentColor !== undefined) {
     container.setAccentColor(accentColor);
@@ -60,7 +63,9 @@ export const createThesisContainer = ({
     .addTextDisplayComponents((textDisplayComponent) =>
       textDisplayComponent.setContent(
         heading(
-          url === undefined ? titleText : hyperlink(titleText, url),
+          url === undefined
+            ? escapeDiscordText(title)
+            : hyperlink(escapeLinkText(title), url),
           HeadingLevel.Three,
         ),
       ),

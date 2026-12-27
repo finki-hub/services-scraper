@@ -23,7 +23,7 @@ import {
   setSnapshot,
   setSnapshots,
 } from '../../utils/cache.js';
-import { escapeDiscordText, truncateString } from '../../utils/components.js';
+import { escapeLinkText, truncateString } from '../../utils/components.js';
 import { ERROR_MESSAGES } from '../../utils/constants.js';
 import {
   type ContentChange,
@@ -202,7 +202,7 @@ export abstract class WordPressStrategy implements ScraperStrategy {
   }
 
   protected getPostData(item: WordPressItem, detail?: string): PostData {
-    const title = escapeDiscordText(
+    const title = escapeLinkText(
       truncateString(this.getTitle(item), MAX_TITLE_LENGTH),
     );
     const titleText = this.includeContent

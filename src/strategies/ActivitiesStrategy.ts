@@ -13,7 +13,11 @@ import { Service } from 'finki-auth';
 import type { CheerioElement as Element } from '../lib/Html.js';
 import type { PostData } from '../lib/Post.js';
 
-import { escapeDiscordText, truncateString } from '../utils/components.js';
+import {
+  escapeDiscordText,
+  escapeLinkText,
+  truncateString,
+} from '../utils/components.js';
 import { ACTIVITY_TYPES } from '../utils/constants.js';
 import { HtmlStrategy } from './base/HtmlStrategy.js';
 
@@ -40,11 +44,9 @@ export class ActivitiesStrategy extends HtmlStrategy {
   }
 
   public getPostData($element: Cheerio<Element>): PostData {
-    const name = escapeDiscordText(
-      truncateString(
-        $element.find('div.activity-item').attr('data-activityname')?.trim() ??
-          '?',
-      ),
+    const name = truncateString(
+      $element.find('div.activity-item').attr('data-activityname')?.trim() ??
+        '?',
     );
 
     const link =
@@ -61,8 +63,8 @@ export class ActivitiesStrategy extends HtmlStrategy {
       (textDisplayComponent) =>
         textDisplayComponent.setContent(
           link === null
-            ? heading(name, HeadingLevel.Two)
-            : heading(hyperlink(name, link), HeadingLevel.Two),
+            ? heading(escapeDiscordText(name), HeadingLevel.Two)
+            : heading(hyperlink(escapeLinkText(name), link), HeadingLevel.Two),
         ),
     );
 

@@ -8,7 +8,11 @@ import {
   StrategySchema,
 } from '../src/lib/Scraper.js';
 import { formatCountdown } from '../src/utils/calendar.js';
-import { escapeDiscordText, truncateString } from '../src/utils/components.js';
+import {
+  escapeDiscordText,
+  escapeLinkText,
+  truncateString,
+} from '../src/utils/components.js';
 import { ERROR_MESSAGES } from '../src/utils/constants.js';
 import {
   formatSafeErrorDetails,
@@ -72,6 +76,23 @@ describe('escapeDiscordText', () => {
 
   it('keeps email addresses copyable', () => {
     expect(escapeDiscordText('ana@finki.ukim.mk')).toBe('ana@finki.ukim.mk');
+  });
+});
+
+describe('escapeLinkText', () => {
+  it('replaces the symbols that Discord cannot escape in links', () => {
+    expect(escapeLinkText('izjava_2024.pdf')).toBe('izjava_2024.pdf');
+    expect(escapeLinkText('za_studiranje_-_ssp')).toBe('za_studiranjeˍ-ˍssp');
+    expect(escapeLinkText('тест_име')).toBe('тестˍиме');
+    expect(escapeLinkText('__init__')).toBe('ˍˍinitˍˍ');
+    expect(escapeLinkText('C* `a` ~~b~~ ||c|| [d]')).toBe(
+      'C∗ ˋaˋ ∼∼b∼∼ ∣∣c∣∣ ［d］',
+    );
+    expect(escapeLinkText('a | b ~ c')).toBe('a | b ~ c');
+  });
+
+  it('breaks Discord mentions', () => {
+    expect(escapeLinkText('@everyone <@123>')).not.toMatch(discordMentionRegex);
   });
 });
 

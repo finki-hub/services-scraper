@@ -109,6 +109,9 @@ const MAX_TIMETABLE_NAME_LENGTH = 100;
 const ISO_DATE_REGEX = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/u;
 // FINKI timetable names usually embed their range, e.g. "(10/10/2026 - 15/1/2027)".
 const NAME_DATE_REGEX = /\d{1,2}\/\d{1,2}/u;
+// Lectures and exercises are separate subjects, e.g. "(п)", "(ав)" or "(п+ав)".
+const LESSON_TYPE_REGEX =
+  /\(\p{Lowercase_Letter}{1,2}(?:\+\p{Lowercase_Letter}{1,2})?\)$/u;
 const NAME_COLLATOR = new Intl.Collator('mk');
 
 const compareExactStrings = (left: string, right: string): number => {
@@ -414,7 +417,11 @@ const formatSummarizedChanges = (
     .filter(({ count }) => count > 0)
     .map(({ count, word }) => `${count} ${word}`);
   const subjects = [
-    ...new Set([...added, ...removed].map((card) => card.subject)),
+    ...new Set(
+      [...added, ...removed].map((card) =>
+        card.subject.trimEnd().replace(LESSON_TYPE_REGEX, '').trimEnd(),
+      ),
+    ),
   ]
     .toSorted((left, right) => NAME_COLLATOR.compare(left, right))
     .map((subject) => safeText(subject, MAX_NAME_LENGTH));

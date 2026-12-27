@@ -9,6 +9,7 @@ import {
 
 import {
   escapeDiscordText,
+  escapeLinkText,
   formatSections,
   truncateString,
 } from './components.js';
@@ -206,7 +207,7 @@ export const createContentChangeComponent = (
       display.setContent(
         `${heading(
           hyperlink(
-            escapeDiscordText(truncateString(title, MAX_TITLE_LENGTH)),
+            escapeLinkText(truncateString(title, MAX_TITLE_LENGTH)),
             link,
           ),
           HeadingLevel.Three,
