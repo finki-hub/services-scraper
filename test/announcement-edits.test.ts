@@ -149,6 +149,30 @@ describe('edited announcements', () => {
     ).resolves.toStrictEqual([6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   });
 
+  it('keeps holding back a change to the whole site when a response lacks a content', async () => {
+    const after = createTexts(6);
+    const strategy = new AnnouncementsStrategy();
+
+    await expect(
+      countPosts(strategy, [
+        createTexts(5),
+        ...repeat(after, 4),
+        ['', ...after.slice(1)],
+        ...repeat(after, 3),
+        ...repeat([...after.slice(0, 5), 'Рок 7 мај, група 5'], 4),
+      ]),
+    ).resolves.toStrictEqual([6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+
+    // The text of the whole site was saved, so only this edit is left.
+    const posts = await check(strategy, [
+      ...after.slice(0, 5),
+      'Рок 7 мај, група 5',
+    ]);
+
+    expect(posts).toHaveLength(1);
+    expect(JSON.stringify(posts)).toContain('Рок ~~6~~ **7** мај');
+  });
+
   it('ignores responses without the content', async () => {
     const strategy = new AnnouncementsStrategy();
 

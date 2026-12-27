@@ -151,9 +151,11 @@ export abstract class WordPressStrategy implements ScraperStrategy {
         details?.get(item.id),
       ),
     );
-    const edits = this.reportsEdits
-      ? this.getEdits(context.scraperId, items, newItems)
-      : undefined;
+    // A response without all contents says nothing about edits.
+    const edits =
+      this.reportsEdits && items.every(({ content }) => content !== undefined)
+        ? this.getEdits(context.scraperId, items, newItems)
+        : undefined;
 
     return {
       commit: () => {
@@ -330,14 +332,10 @@ export abstract class WordPressStrategy implements ScraperStrategy {
     for (const item of items.toReversed()) {
       const id = this.getId(item);
       const known = previous[id];
-      const content =
-        item.content === undefined
-          ? known
-          : { html: item.content.rendered, title: this.getTitle(item) };
-
-      // A response without the content says nothing about it.
-      if (content === undefined) continue;
-
+      const content = {
+        html: item.content?.rendered ?? '',
+        title: this.getTitle(item),
+      };
       const change = known && getContentChange(known, content, item.link);
 
       if (known === undefined || change === undefined) {
