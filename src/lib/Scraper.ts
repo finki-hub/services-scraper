@@ -18,6 +18,7 @@ export enum Strategy {
   Diplomas = 'diplomas',
   Doctorates = 'doctorates',
   EduPage = 'edupage',
+  Erasmus = 'erasmus',
   Events = 'events',
   Example = 'example',
   Exams = 'exams',
