@@ -15,11 +15,9 @@ import { createExamUpdateComponent, diffExams } from '../utils/exams.js';
 import { fetchWithTimeout, readBody } from '../utils/fetch.js';
 import { HttpError } from '../utils/http-error.js';
 import { fetchScheduleLinks } from '../utils/notice-board.js';
+import { StableChanges } from '../utils/stable-changes.js';
 
 const SNAPSHOT_KEY = 'spreadsheets';
-// Consecutive checks a change must survive, so that an edit in progress is not
-// announced piece by piece.
-const STABLE_CHECKS = 5;
 const MAX_DOWNLOAD_SIZE = 10_000_000;
 const COOKIE_REGEX = /^[^;]+/u;
 
@@ -115,10 +113,7 @@ const createPost = (
  * New spreadsheets are recorded silently, as TimetablesStrategy announces them.
  */
 export class ExamsStrategy implements ScraperStrategy {
-  private readonly pending = new Map<
-    string,
-    { checks: number; fingerprint: string }
-  >();
+  private readonly changes = new StableChanges();
 
   public async getChanges({
     scraperId,
@@ -146,7 +141,7 @@ export class ExamsStrategy implements ScraperStrategy {
       }
 
       if (known === undefined) {
-        this.pending.delete(link);
+        this.changes.forget(link);
         next.set(link, current);
         continue;
       }
@@ -189,16 +184,11 @@ export class ExamsStrategy implements ScraperStrategy {
     { fingerprint }: Spreadsheet,
   ): boolean {
     if (fingerprint === known.fingerprint) {
-      this.pending.delete(link);
+      this.changes.forget(link);
 
       return false;
     }
 
-    const pending = this.pending.get(link);
-    const checks =
-      pending?.fingerprint === fingerprint ? pending.checks + 1 : 1;
-    this.pending.set(link, { checks, fingerprint });
-
-    return checks >= STABLE_CHECKS;
+    return this.changes.isStable(link, fingerprint);
   }
 }

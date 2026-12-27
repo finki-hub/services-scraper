@@ -27,6 +27,7 @@ const ITEM = '␞';
 // They are removed from the page first, also when written as entities.
 const MARKER_REGEX = /[␞␟␤]|&#(?:x0*24(?:1e|1f|24)|0*92(?:46|47|52));?/giu;
 const LINK_REGEX = /␟(?<index>\d+)␟/u;
+const LINKS_REGEX = /␟(?<index>\d+)␟/gu;
 const ITEM_START_REGEX = /␞[\s␞␤]+/gu;
 const EMPTY_ITEM_REGEX = /(?:^|\n)-$/u;
 // Says nothing about the document it links to.
@@ -115,6 +116,26 @@ const getLabel = (text: string, url: URL): string => {
 const formatLink = ({ label, url }: Link): string =>
   hyperlink(escapeDiscordText(label), encodeLink(url.href));
 
+const formatListedLink = (link: Link): string => {
+  if (isDocument(link)) {
+    const fileName = decode(link.url.pathname.split('/').at(-1) ?? '');
+
+    return `📄 ${formatLink({
+      label: truncateString(fileName, MAX_LABEL_LENGTH),
+      url: link.url,
+    })}`;
+  }
+
+  const label = VAGUE_LABEL_REGEX.test(link.label)
+    ? getLabel('', link.url)
+    : link.label;
+
+  return `🔗 ${formatLink({
+    label: truncateString(label, MAX_LABEL_LENGTH),
+    url: link.url,
+  })}`;
+};
+
 const formatLinks = (links: Link[]): string => {
   const listed = new Set<string>();
   const lines: string[] = [];
@@ -124,21 +145,7 @@ const formatLinks = (links: Link[]): string => {
     if (listed.has(link.url.href)) continue;
 
     listed.add(link.url.href);
-    const fileName = decode(link.url.pathname.split('/').at(-1) ?? '');
-    const line = isDocument(link)
-      ? `📄 ${formatLink({
-          label: truncateString(fileName, MAX_LABEL_LENGTH),
-          url: link.url,
-        })}`
-      : `🔗 ${formatLink({
-          label: truncateString(
-            VAGUE_LABEL_REGEX.test(link.label)
-              ? getLabel('', link.url)
-              : link.label,
-            MAX_LABEL_LENGTH,
-          ),
-          url: link.url,
-        })}`;
+    const line = formatListedLink(link);
 
     if (length + line.length >= MAX_LINKS_LENGTH) continue;
 
@@ -290,6 +297,48 @@ const findVagueDocuments = (links: Link[]): Link[] => {
   return links.filter(
     (link) => isDocument(link) && !described.has(link.url.href),
   );
+};
+
+export type PlainContent = {
+  lines: string[];
+  // Formatted links by their address, without its protocol.
+  links: ReadonlyMap<string, string>;
+};
+
+// Reads the text and links of a post, for comparing two versions of it.
+export const readPlainContent = (
+  html: string,
+  base: string,
+  title: string,
+): PlainContent => {
+  const { links, tableLinks, text } = readContent(html, base);
+  const linksByAddress = new Map<string, string>();
+
+  for (const link of [...links, ...tableLinks]) {
+    const { hash, host, pathname, search } = link.url;
+    const address = [host.replace(WWW_REGEX, ''), pathname, search, hash].join(
+      '',
+    );
+
+    // The first of several links to an address has the best label.
+    if (!linksByAddress.has(address)) {
+      linksByAddress.set(address, formatListedLink(link));
+    }
+  }
+
+  const plainText = text
+    .replaceAll(
+      LINKS_REGEX,
+      (_, index: string) => links[Number(index)]?.label ?? '',
+    )
+    .replaceAll(ITEM, '');
+
+  return {
+    lines: removeTitle(plainText, title)
+      .split('\n')
+      .filter((line) => line !== ''),
+    links: linksByAddress,
+  };
 };
 
 // Converts the HTML of a post to Discord text that keeps its lines and links.
