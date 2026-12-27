@@ -21,14 +21,14 @@ const MIN_SIMILARITY = 0.5;
 const KEY_COLLATOR = new Intl.Collator('mk');
 const WHITESPACE_REGEX = /\s+/gu;
 
-export type SavedContent = { html: string; title: string };
-
-type ContentChange = {
+export type ContentChange = {
   // Identifies the current version.
   fingerprint: string;
   // Labelled lists of what changed, which can be empty.
   sections: Array<[label: string, entries: string[]]>;
 };
+
+export type SavedContent = { html: string; title: string };
 
 type LinePair = { current: string; previous: string };
 

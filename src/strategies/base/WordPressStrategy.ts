@@ -26,6 +26,7 @@ import {
 import { escapeDiscordText, truncateString } from '../../utils/components.js';
 import { ERROR_MESSAGES } from '../../utils/constants.js';
 import {
+  type ContentChange,
   createContentChangeComponent,
   getContentChange,
   type SavedContent,
@@ -53,7 +54,7 @@ const ContentsSchema = z.record(
   z.object({ html: z.string(), title: z.string() }),
 );
 // More at once means that the whole site changed, not the posts.
-const MAX_EDITS_PER_CHECK = 5;
+const MAX_EDITS = 5;
 const MIGRATION_SNAPSHOT_KEY = 'wordpress-rest-cutover';
 const MigrationCutoffSchema = z.coerce.number().int().nonnegative();
 const PAGINATION_CHANGED_ERROR =
@@ -91,6 +92,14 @@ const plainText = (html: string): string =>
 export type ContentLinks = {
   byTitle: ReadonlyMap<string, string>;
   fallback: string;
+};
+
+type Edit = {
+  change: ContentChange;
+  content: SavedContent;
+  id: string;
+  isStable: boolean;
+  link: string;
 };
 
 export abstract class WordPressStrategy implements ScraperStrategy {
@@ -143,7 +152,7 @@ export abstract class WordPressStrategy implements ScraperStrategy {
       ),
     );
     const edits = this.reportsEdits
-      ? this.getEdits(context.scraperId, items, new Set(newItems))
+      ? this.getEdits(context.scraperId, items, newItems)
       : undefined;
 
     return {
@@ -311,61 +320,82 @@ export abstract class WordPressStrategy implements ScraperStrategy {
   }
 
   // Posts without saved content are baselined silently on commit.
-  private getEdits(
-    scraperId: string,
+  private findEdits(
+    previous: Readonly<Record<string, SavedContent>>,
     items: WordPressItem[],
-    newItems: ReadonlySet<WordPressItem>,
-  ): { contents: Record<string, SavedContent>; posts: PostData[] } {
-    const saved = getSnapshot(scraperId, CONTENTS_SNAPSHOT_KEY);
-    const previous =
-      saved === undefined ? {} : ContentsSchema.parse(JSON.parse(saved));
+  ): { contents: Record<string, SavedContent>; edits: Edit[] } {
     const contents: Record<string, SavedContent> = {};
-    const posts: PostData[] = [];
+    const edits: Edit[] = [];
 
     for (const item of items.toReversed()) {
       const id = this.getId(item);
-      const known = newItems.has(item) ? undefined : previous[id];
-      const content = {
-        html: item.content?.rendered ?? '',
-        title: this.getTitle(item),
-      };
-      const change =
-        known === undefined
-          ? undefined
-          : getContentChange(known, content, item.link);
+      const known = previous[id];
+      const content =
+        item.content === undefined
+          ? known
+          : { html: item.content.rendered, title: this.getTitle(item) };
+
+      // A response without the content says nothing about it.
+      if (content === undefined) continue;
+
+      const change = known && getContentChange(known, content, item.link);
 
       if (known === undefined || change === undefined) {
         this.edits.forget(id);
         contents[id] = content;
-        continue;
-      }
-
-      if (!this.edits.isStable(id, change.fingerprint)) {
+      } else {
+        const isStable = this.edits.isStable(id, change.fingerprint);
         contents[id] = known;
-        continue;
-      }
-
-      contents[id] = content;
-
-      if (change.sections.some(([, entries]) => entries.length > 0)) {
-        posts.push({
-          component: createContentChangeComponent(
-            content.title,
-            item.link,
-            change,
-          ),
-          id: null,
-        });
+        edits.push({ change, content, id, isStable, link: item.link });
       }
     }
 
-    if (posts.length > MAX_EDITS_PER_CHECK) {
-      logger.warn(`[${scraperId}] Ignored ${posts.length} edits at once`);
+    return { contents, edits };
+  }
+
+  private getEdits(
+    scraperId: string,
+    items: WordPressItem[],
+    newItems: readonly WordPressItem[],
+  ): { contents: Record<string, SavedContent>; posts: PostData[] } {
+    const saved = getSnapshot(scraperId, CONTENTS_SNAPSHOT_KEY);
+    const previous =
+      saved === undefined ? {} : ContentsSchema.parse(JSON.parse(saved));
+    const newIds = new Set(newItems.map((item) => this.getId(item)));
+    const { contents, edits } = this.findEdits(
+      Object.fromEntries(
+        Object.entries(previous).filter(([id]) => !newIds.has(id)),
+      ),
+      items,
+    );
+
+    // Edits that have not settled count too, and a change to the whole site is
+    // saved only when it is over, so that no part of it is announced.
+    const isBulk = edits.length > MAX_EDITS;
+    const settled =
+      isBulk && edits.some(({ isStable }) => !isStable)
+        ? []
+        : edits.filter(({ isStable }) => isStable);
+
+    for (const { content, id } of settled) contents[id] = content;
+
+    if (isBulk && settled.length > 0) {
+      logger.warn(`[${scraperId}] Ignored ${settled.length} edits at once`);
 
       return { contents, posts: [] };
     }
 
-    return { contents, posts };
+    return {
+      contents,
+      posts: settled
+        .filter(({ change }) =>
+          change.sections.some(([, entries]) => entries.length > 0),
+        )
+        .map(({ change, content, link }) => ({
+          component: createContentChangeComponent(content.title, link, change),
+          id: null,
+        })),
+    };
   }
 
   private getId(item: WordPressItem): string {

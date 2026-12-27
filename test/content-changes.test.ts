@@ -25,6 +25,7 @@ const getSections = (...parameters: Parameters<typeof compare>) =>
     ),
   );
 
+const INSECURE_PROTOCOL = 'http:';
 const HIDDEN_REGEX = /\+ уште \d+ промени/u;
 
 const toPage = (word: string): string =>
@@ -41,7 +42,7 @@ describe('getContentChange', () => {
     ['line breaks', '<p>Прв ред<br>Втор ред</p>', '<p>Прв ред Втор ред</p>'],
     [
       'the protocol of a link',
-      '<a href="https://finki.ukim.mk/a">Линк</a>',
+      `<a href="${INSECURE_PROTOCOL}//finki.ukim.mk/a">Линк</a>`,
       '<a href="https://www.finki.ukim.mk/a">Линк</a>',
     ],
     ['a repeated title', '<h2>Оглас</h2><p>Текст</p>', '<p>Текст</p>'],
@@ -74,6 +75,29 @@ describe('getContentChange', () => {
       'Отстранети линкови': ['📄 [old.pdf](https://finki.ukim.mk/old.pdf)'],
       'Отстранет текст': ['- ~~Стар пасус со текст~~'],
     });
+  });
+
+  it('shows a link to another place in the same document', () => {
+    expect(
+      getSections(
+        '<a href="/a.pdf#page=2">Одлука</a>',
+        '<a href="/a.pdf#page=8">Одлука</a>',
+      ),
+    ).toStrictEqual({
+      'Додадени линкови': ['📄 [a.pdf](https://finki.ukim.mk/a.pdf#page=8)'],
+      'Отстранети линкови': ['📄 [a.pdf](https://finki.ukim.mk/a.pdf#page=2)'],
+    });
+  });
+
+  it('shows a link with a long address and its first label', () => {
+    const url = `https://finki.ukim.mk/${'a'.repeat(900)}`;
+
+    expect(
+      getSections(
+        '',
+        `<a href="${url}">Пријава</a><table><tr><td><a href="${url}">x</a></td></tr></table>`,
+      )['Додадени линкови'],
+    ).toStrictEqual([`🔗 [Пријава](${url})`]);
   });
 
   it('shows a changed title', () => {

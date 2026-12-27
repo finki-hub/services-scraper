@@ -29,7 +29,8 @@ const check = async (strategy: Strategy, texts: string[]) => {
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(
     Response.json(
       texts.map((text, index) => ({
-        content: { rendered: `<p>${text}</p>` },
+        // An empty text stands for a response without the content.
+        content: text === '' ? undefined : { rendered: `<p>${text}</p>` },
         // eslint-disable-next-line camelcase -- WordPress REST API field name
         date_gmt: '2026-10-07T11:27:00',
         id: index,
@@ -79,9 +80,18 @@ describe('edited announcements', () => {
   it('saves known announcements silently the first time', async () => {
     seen.add('wordpress:announcement:0');
 
+    const strategy = new AnnouncementsStrategy();
+
     await expect(
-      countPosts(new AnnouncementsStrategy(), repeat(['Рок 5 мај'], 6)),
-    ).resolves.toStrictEqual([0, 0, 0, 0, 0, 0]);
+      countPosts(strategy, [
+        ...repeat(['Рок 5 мај'], 6),
+        ...repeat(['Рок 6 мај'], 4),
+      ]),
+    ).resolves.toStrictEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+
+    const posts = await check(strategy, ['Рок 6 мај']);
+
+    expect(JSON.stringify(posts)).toContain('Рок ~~5~~ **6** мај');
   });
 
   it('announces an edit once, after it has settled', async () => {
@@ -123,6 +133,32 @@ describe('edited announcements', () => {
         ...repeat(createTexts(6), 7),
       ]),
     ).resolves.toStrictEqual([6, 0, 0, 0, 0, 0, 0, 0]);
+  });
+
+  it('saves a change to the whole site silently when it arrives in parts', async () => {
+    const before = createTexts(5);
+    const after = createTexts(6);
+    const partial = [...after.slice(0, 3), ...before.slice(3)];
+
+    await expect(
+      countPosts(new AnnouncementsStrategy(), [
+        before,
+        ...repeat(partial, 3),
+        ...repeat(after, 8),
+      ]),
+    ).resolves.toStrictEqual([6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  });
+
+  it('ignores responses without the content', async () => {
+    const strategy = new AnnouncementsStrategy();
+
+    await expect(
+      countPosts(strategy, [
+        ['Рок 5 мај'],
+        ...repeat([''], 7),
+        ...repeat(['Рок 5 мај'], 7),
+      ]),
+    ).resolves.toStrictEqual([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   });
 
   it('ignores edits in other collections', async () => {

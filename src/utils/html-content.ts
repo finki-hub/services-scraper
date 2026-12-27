@@ -116,6 +116,26 @@ const getLabel = (text: string, url: URL): string => {
 const formatLink = ({ label, url }: Link): string =>
   hyperlink(escapeDiscordText(label), encodeLink(url.href));
 
+const formatListedLink = (link: Link): string => {
+  if (isDocument(link)) {
+    const fileName = decode(link.url.pathname.split('/').at(-1) ?? '');
+
+    return `📄 ${formatLink({
+      label: truncateString(fileName, MAX_LABEL_LENGTH),
+      url: link.url,
+    })}`;
+  }
+
+  const label = VAGUE_LABEL_REGEX.test(link.label)
+    ? getLabel('', link.url)
+    : link.label;
+
+  return `🔗 ${formatLink({
+    label: truncateString(label, MAX_LABEL_LENGTH),
+    url: link.url,
+  })}`;
+};
+
 const formatLinks = (links: Link[]): string => {
   const listed = new Set<string>();
   const lines: string[] = [];
@@ -125,21 +145,7 @@ const formatLinks = (links: Link[]): string => {
     if (listed.has(link.url.href)) continue;
 
     listed.add(link.url.href);
-    const fileName = decode(link.url.pathname.split('/').at(-1) ?? '');
-    const line = isDocument(link)
-      ? `📄 ${formatLink({
-          label: truncateString(fileName, MAX_LABEL_LENGTH),
-          url: link.url,
-        })}`
-      : `🔗 ${formatLink({
-          label: truncateString(
-            VAGUE_LABEL_REGEX.test(link.label)
-              ? getLabel('', link.url)
-              : link.label,
-            MAX_LABEL_LENGTH,
-          ),
-          url: link.url,
-        })}`;
+    const line = formatListedLink(link);
 
     if (length + line.length >= MAX_LINKS_LENGTH) continue;
 
@@ -306,6 +312,20 @@ export const readPlainContent = (
   title: string,
 ): PlainContent => {
   const { links, tableLinks, text } = readContent(html, base);
+  const linksByAddress = new Map<string, string>();
+
+  for (const link of [...links, ...tableLinks]) {
+    const { hash, host, pathname, search } = link.url;
+    const address = [host.replace(WWW_REGEX, ''), pathname, search, hash].join(
+      '',
+    );
+
+    // The first of several links to an address has the best label.
+    if (!linksByAddress.has(address)) {
+      linksByAddress.set(address, formatListedLink(link));
+    }
+  }
+
   const plainText = text
     .replaceAll(
       LINKS_REGEX,
@@ -317,12 +337,7 @@ export const readPlainContent = (
     lines: removeTitle(plainText, title)
       .split('\n')
       .filter((line) => line !== ''),
-    links: new Map(
-      [...links, ...tableLinks].map((link) => [
-        `${link.url.host.replace(WWW_REGEX, '')}${link.url.pathname}${link.url.search}`,
-        formatLinks([link]),
-      ]),
-    ),
+    links: linksByAddress,
   };
 };
 
