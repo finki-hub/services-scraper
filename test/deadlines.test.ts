@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+
+import { formatDeadline } from '../src/utils/deadlines.js';
+
+const PUBLISHED = '2026-12-14';
+const format = (...lines: string[]) => formatDeadline(lines, PUBLISHED);
+
+describe('formatDeadline', () => {
+  it.each([
+    [
+      'Пополнете ја формата, најдоцна до 21.12.2026 (понеделник) до 23:59 часот.',
+      '⏰ Рок: понеделник, 21.12.2026, 23:59 (<t:1797893940:R>)',
+    ],
+    [
+      'Рок за пријавување: 16.12.2026 година.',
+      '⏰ Рок: среда, 16.12.2026 (<t:1797461940:R>)',
+    ],
+    [
+      'Краен рок за пријавување: 5 Јануари 2027 година, во 9:00 часот (CET).',
+      '⏰ Рок: вторник, 05.01.2027, 09:00 (<t:1799136000:R>)',
+    ],
+    [
+      'Уписот ќе се врши од 15.12. до 18.12.2026 година, заклучно со 18.12.2026, од 09:00 до 12:00 ч.',
+      '⏰ Рок: петок, 18.12.2026 (<t:1797634740:R>)',
+    ],
+    [
+      'Application deadline: December 20, 2026',
+      '⏰ Рок: недела, 20.12.2026 (<t:1797807540:R>)',
+    ],
+  ])('finds the deadline in "%s"', (line, expected) => {
+    expect(format('Почитувани,', line)).toBe(expected);
+  });
+
+  it.each([
+    ['no deadline', 'Предавањето е на 21.12.2026.'],
+    ['a period for enrolment', 'Вториот уписен рок почнува на 21.12.2026.'],
+    [
+      'a last day for something else',
+      'Студентите кои планираат да дипломираат најдоцна до 11.04.2027 не треба да запишуваат семестар.',
+    ],
+    [
+      'a last day for objections',
+      'Најдоцна до 16.12.2026 може да се достави приговор.',
+    ],
+    ['a deadline that has passed', 'Рок за пријавување: 13.12.2026.'],
+    ['a day that does not exist', 'Рок за пријавување: 31.02.2027.'],
+    ['an unknown month', 'Рок за пријавување: 5 некој 2027.'],
+    ['a date without a year', 'Рок за пријавување: 21.12.'],
+  ])('ignores %s', (_, line) => {
+    expect(format(line)).toBeUndefined();
+  });
+
+  it('shows none when there are several', () => {
+    expect(
+      format(
+        'Рок за пријавување: 16.12.2026.',
+        'Документите се доставуваат најдоцна до 20.12.2026.',
+      ),
+    ).toBeUndefined();
+  });
+
+  it('shows one that is repeated, without a time that differs', () => {
+    expect(
+      format(
+        'Рок за пријавување: 16.12.2026 до 12:00.',
+        'Да се достави најдоцна до 16.12.2026 до 14:00.',
+      ),
+    ).toBe('⏰ Рок: среда, 16.12.2026 (<t:1797461940:R>)');
+  });
+});

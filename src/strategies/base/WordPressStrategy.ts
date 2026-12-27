@@ -23,6 +23,7 @@ import {
   setSnapshot,
   setSnapshots,
 } from '../../utils/cache.js';
+import { toLocalDate } from '../../utils/calendar.js';
 import { escapeLinkText, truncateString } from '../../utils/components.js';
 import { ERROR_MESSAGES } from '../../utils/constants.js';
 import {
@@ -31,8 +32,12 @@ import {
   getContentChange,
   type SavedContent,
 } from '../../utils/content-changes.js';
+import { formatDeadline } from '../../utils/deadlines.js';
 import { fetchWithTimeout } from '../../utils/fetch.js';
-import { formatHtmlContent } from '../../utils/html-content.js';
+import {
+  formatHtmlContent,
+  readPlainContent,
+} from '../../utils/html-content.js';
 import { HttpError } from '../../utils/http-error.js';
 import { logger } from '../../utils/logger.js';
 import { StableChanges } from '../../utils/stable-changes.js';
@@ -208,9 +213,12 @@ export abstract class WordPressStrategy implements ScraperStrategy {
     const titleText = this.includeContent
       ? heading(hyperlink(title, item.link), HeadingLevel.Three)
       : heading(hyperlink(title, item.link), HeadingLevel.Two);
+    const deadline = this.includeContent ? this.getDeadline(item) : undefined;
     const textDisplayComponents = [
       new TextDisplayBuilder().setContent(
-        detail === undefined ? titleText : `${titleText}\n${detail}`,
+        [titleText, detail, deadline]
+          .filter((line) => line !== undefined)
+          .join('\n'),
       ),
     ];
 
@@ -349,6 +357,16 @@ export abstract class WordPressStrategy implements ScraperStrategy {
     }
 
     return { contents, edits };
+  }
+
+  private getDeadline(item: WordPressItem): string | undefined {
+    const { lines } = readPlainContent(
+      item.content?.rendered ?? '',
+      item.link,
+      this.getTitle(item),
+    );
+
+    return formatDeadline(lines, toLocalDate(item.date_gmt * 1_000));
   }
 
   private getEdits(
