@@ -112,9 +112,10 @@ describe('edited events', () => {
     const strategy = new EventsStrategy();
     await run(strategy, {});
 
-    await expect(
-      run(strategy, { text: 'Дојдете порано' }, SETTLED),
-    ).resolves.toStrictEqual([expect.stringContaining('**порано**')]);
+    const messages = await run(strategy, { text: 'Дојдете порано' }, SETTLED);
+
+    expect(messages).toStrictEqual([expect.stringContaining('**порано**')]);
+    expect(messages[0]).toContain('📅 четврток, 15.10.2026 · 📍 Амфитеатар А1');
   });
 
   it('says nothing while the date and place are unavailable', async () => {
