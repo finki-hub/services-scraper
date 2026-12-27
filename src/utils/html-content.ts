@@ -27,6 +27,7 @@ const ITEM = '␞';
 // They are removed from the page first, also when written as entities.
 const MARKER_REGEX = /[␞␟␤]|&#(?:x0*24(?:1e|1f|24)|0*92(?:46|47|52));?/giu;
 const LINK_REGEX = /␟(?<index>\d+)␟/u;
+const LINKS_REGEX = /␟(?<index>\d+)␟/gu;
 const ITEM_START_REGEX = /␞[\s␞␤]+/gu;
 const EMPTY_ITEM_REGEX = /(?:^|\n)-$/u;
 // Says nothing about the document it links to.
@@ -290,6 +291,39 @@ const findVagueDocuments = (links: Link[]): Link[] => {
   return links.filter(
     (link) => isDocument(link) && !described.has(link.url.href),
   );
+};
+
+export type PlainContent = {
+  lines: string[];
+  // Formatted links by their address, without its protocol.
+  links: ReadonlyMap<string, string>;
+};
+
+// Reads the text and links of a post, for comparing two versions of it.
+export const readPlainContent = (
+  html: string,
+  base: string,
+  title: string,
+): PlainContent => {
+  const { links, tableLinks, text } = readContent(html, base);
+  const plainText = text
+    .replaceAll(
+      LINKS_REGEX,
+      (_, index: string) => links[Number(index)]?.label ?? '',
+    )
+    .replaceAll(ITEM, '');
+
+  return {
+    lines: removeTitle(plainText, title)
+      .split('\n')
+      .filter((line) => line !== ''),
+    links: new Map(
+      [...links, ...tableLinks].map((link) => [
+        `${link.url.host.replace(WWW_REGEX, '')}${link.url.pathname}${link.url.search}`,
+        formatLinks([link]),
+      ]),
+    ),
+  };
 };
 
 // Converts the HTML of a post to Discord text that keeps its lines and links.

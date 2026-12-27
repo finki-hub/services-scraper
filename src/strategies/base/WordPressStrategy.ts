@@ -25,9 +25,16 @@ import {
 } from '../../utils/cache.js';
 import { escapeDiscordText, truncateString } from '../../utils/components.js';
 import { ERROR_MESSAGES } from '../../utils/constants.js';
+import {
+  createContentChangeComponent,
+  getContentChange,
+  type SavedContent,
+} from '../../utils/content-changes.js';
 import { fetchWithTimeout } from '../../utils/fetch.js';
 import { formatHtmlContent } from '../../utils/html-content.js';
 import { HttpError } from '../../utils/http-error.js';
+import { logger } from '../../utils/logger.js';
+import { StableChanges } from '../../utils/stable-changes.js';
 import {
   parseWordPressPage,
   type WordPressItem,
@@ -40,6 +47,13 @@ const MAX_PAGE_SIZE = 100;
 const MAX_TITLE_LENGTH = 300;
 // Used by the site for posts without an image.
 const PLACEHOLDER_IMAGE = 'finki-default-featured-image';
+const CONTENTS_SNAPSHOT_KEY = 'contents';
+const ContentsSchema = z.record(
+  z.string(),
+  z.object({ html: z.string(), title: z.string() }),
+);
+// More at once means that the whole site changed, not the posts.
+const MAX_EDITS_PER_CHECK = 5;
 const MIGRATION_SNAPSHOT_KEY = 'wordpress-rest-cutover';
 const MigrationCutoffSchema = z.coerce.number().int().nonnegative();
 const PAGINATION_CHANGED_ERROR =
@@ -86,6 +100,11 @@ export abstract class WordPressStrategy implements ScraperStrategy {
 
   public maxTextLength = 500;
 
+  // Whether edits of known posts are announced.
+  public reportsEdits = false;
+
+  private readonly edits = new StableChanges();
+
   public async getChanges(context: StrategyContext): Promise<StrategyResult> {
     const seenIds = getSeenPostIds(context.scraperId);
     const savedCutoff = getSnapshot(context.scraperId, MIGRATION_SNAPSHOT_KEY);
@@ -123,10 +142,21 @@ export abstract class WordPressStrategy implements ScraperStrategy {
         details?.get(item.id),
       ),
     );
+    const edits = this.reportsEdits
+      ? this.getEdits(context.scraperId, items, new Set(newItems))
+      : undefined;
 
     return {
       commit: () => {
         markPostsSeen(context.scraperId, ids);
+
+        if (edits !== undefined) {
+          setSnapshot(
+            context.scraperId,
+            CONTENTS_SNAPSHOT_KEY,
+            JSON.stringify(edits.contents),
+          );
+        }
 
         if (contentLinks !== undefined) {
           this.saveContent(context.scraperId, items, contentLinks);
@@ -141,7 +171,7 @@ export abstract class WordPressStrategy implements ScraperStrategy {
         }
       },
       itemsFound: items.length,
-      posts,
+      posts: [...posts, ...(edits?.posts ?? [])],
     };
   }
 
@@ -278,6 +308,64 @@ export abstract class WordPressStrategy implements ScraperStrategy {
     }
 
     return parseWordPressPage(response);
+  }
+
+  // Posts without saved content are baselined silently on commit.
+  private getEdits(
+    scraperId: string,
+    items: WordPressItem[],
+    newItems: ReadonlySet<WordPressItem>,
+  ): { contents: Record<string, SavedContent>; posts: PostData[] } {
+    const saved = getSnapshot(scraperId, CONTENTS_SNAPSHOT_KEY);
+    const previous =
+      saved === undefined ? {} : ContentsSchema.parse(JSON.parse(saved));
+    const contents: Record<string, SavedContent> = {};
+    const posts: PostData[] = [];
+
+    for (const item of items.toReversed()) {
+      const id = this.getId(item);
+      const known = newItems.has(item) ? undefined : previous[id];
+      const content = {
+        html: item.content?.rendered ?? '',
+        title: this.getTitle(item),
+      };
+      const change =
+        known === undefined
+          ? undefined
+          : getContentChange(known, content, item.link);
+
+      if (known === undefined || change === undefined) {
+        this.edits.forget(id);
+        contents[id] = content;
+        continue;
+      }
+
+      if (!this.edits.isStable(id, change.fingerprint)) {
+        contents[id] = known;
+        continue;
+      }
+
+      contents[id] = content;
+
+      if (change.sections.some(([, entries]) => entries.length > 0)) {
+        posts.push({
+          component: createContentChangeComponent(
+            content.title,
+            item.link,
+            change,
+          ),
+          id: null,
+        });
+      }
+    }
+
+    if (posts.length > MAX_EDITS_PER_CHECK) {
+      logger.warn(`[${scraperId}] Ignored ${posts.length} edits at once`);
+
+      return { contents, posts: [] };
+    }
+
+    return { contents, posts };
   }
 
   private getId(item: WordPressItem): string {
