@@ -56,7 +56,11 @@ const PLACEHOLDER_IMAGE = 'finki-default-featured-image';
 const CONTENTS_SNAPSHOT_KEY = 'contents';
 const ContentsSchema = z.record(
   z.string(),
-  z.object({ html: z.string(), title: z.string() }),
+  z.object({
+    facts: z.string().optional(),
+    html: z.string(),
+    title: z.string(),
+  }),
 );
 // More at once means that the whole site changed, not the posts.
 const MAX_EDITS = 5;
@@ -99,13 +103,25 @@ export type ContentLinks = {
   fallback: string;
 };
 
+export type PostDetail = {
+  // Compared to find edits, so it must not depend on how it is shown.
+  facts: string;
+  // Edits of what is over are not announced.
+  isOver: boolean;
+  // Shown under the title.
+  line: string;
+};
+
 type Edit = {
   change: ContentChange;
   content: SavedContent;
   id: string;
+  isOver: boolean;
   isStable: boolean;
   link: string;
 };
+
+type PostDetails = ReadonlyMap<number, PostDetail>;
 
 export abstract class WordPressStrategy implements ScraperStrategy {
   public abstract collection: string;
@@ -141,8 +157,12 @@ export abstract class WordPressStrategy implements ScraperStrategy {
           this.isReused(context.scraperId, item, contentLinks),
       )
       .toReversed();
-    const details =
-      newItems.length > 0 ? await this.fetchDetails(newItems) : undefined;
+    // Edits can be in the details of known posts too.
+    const detailedItems = this.reportsEdits ? items : newItems;
+    const details: PostDetails =
+      detailedItems.length > 0
+        ? await this.fetchDetails(detailedItems)
+        : new Map();
     const posts = newItems.map((item) =>
       this.getPostData(
         contentLinks === undefined
@@ -153,13 +173,13 @@ export abstract class WordPressStrategy implements ScraperStrategy {
                 contentLinks.byTitle.get(this.getTitle(item)) ??
                 contentLinks.fallback,
             },
-        details?.get(item.id),
+        details.get(item.id)?.line,
       ),
     );
     // A response without all contents says nothing about edits.
     const edits =
       this.reportsEdits && items.every(({ content }) => content !== undefined)
-        ? this.getEdits(context.scraperId, items, newItems)
+        ? this.getEdits(context.scraperId, { details, items, newItems })
         : undefined;
 
     return {
@@ -197,12 +217,11 @@ export abstract class WordPressStrategy implements ScraperStrategy {
     return Promise.resolve(undefined);
   }
 
-  // A line shown under the title, by post ID, for collections with facts that
-  // are not part of the content.
+  // By post ID, for collections with facts that are not part of the content.
   protected fetchDetails(
     // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Used by collections with details
     _items: readonly WordPressItem[],
-  ): Promise<ReadonlyMap<number, string>> {
+  ): Promise<PostDetails> {
     return Promise.resolve(new Map());
   }
 
@@ -333,6 +352,7 @@ export abstract class WordPressStrategy implements ScraperStrategy {
   private findEdits(
     previous: Readonly<Record<string, SavedContent>>,
     items: WordPressItem[],
+    details: PostDetails,
   ): { contents: Record<string, SavedContent>; edits: Edit[] } {
     const contents: Record<string, SavedContent> = {};
     const edits: Edit[] = [];
@@ -340,7 +360,10 @@ export abstract class WordPressStrategy implements ScraperStrategy {
     for (const item of items.toReversed()) {
       const id = this.getId(item);
       const known = previous[id];
+      const detail = details.get(item.id);
       const content = {
+        // While they are missing, keep the last ones known.
+        facts: detail?.facts ?? known?.facts,
         html: item.content?.rendered ?? '',
         title: this.getTitle(item),
       };
@@ -352,7 +375,14 @@ export abstract class WordPressStrategy implements ScraperStrategy {
       } else {
         const isStable = this.edits.isStable(id, change.fingerprint);
         contents[id] = known;
-        edits.push({ change, content, id, isStable, link: item.link });
+        edits.push({
+          change,
+          content,
+          id,
+          isOver: detail?.isOver ?? false,
+          isStable,
+          link: item.link,
+        });
       }
     }
 
@@ -371,8 +401,15 @@ export abstract class WordPressStrategy implements ScraperStrategy {
 
   private getEdits(
     scraperId: string,
-    items: WordPressItem[],
-    newItems: readonly WordPressItem[],
+    {
+      details,
+      items,
+      newItems,
+    }: {
+      details: PostDetails;
+      items: WordPressItem[];
+      newItems: readonly WordPressItem[];
+    },
   ): { contents: Record<string, SavedContent>; posts: PostData[] } {
     const saved = getSnapshot(scraperId, CONTENTS_SNAPSHOT_KEY);
     const previous =
@@ -383,6 +420,7 @@ export abstract class WordPressStrategy implements ScraperStrategy {
         Object.entries(previous).filter(([id]) => !newIds.has(id)),
       ),
       items,
+      details,
     );
 
     // Edits that have not settled count too, and a change to the whole site is
@@ -404,8 +442,10 @@ export abstract class WordPressStrategy implements ScraperStrategy {
     return {
       contents,
       posts: settled
-        .filter(({ change }) =>
-          change.sections.some(([, entries]) => entries.length > 0),
+        .filter(
+          ({ change, isOver }) =>
+            !isOver &&
+            change.sections.some(([, entries]) => entries.length > 0),
         )
         .map(({ change, content, link }) => ({
           component: createContentChangeComponent(content.title, link, change),

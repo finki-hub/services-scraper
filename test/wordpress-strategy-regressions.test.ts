@@ -99,7 +99,9 @@ describe('WordPress strategy regressions', () => {
 
   it('does not replay a legacy post that enters the current window later', async () => {
     cacheMocks.getSeenPostIds.mockReturnValue(new Set(['unrelated-id']));
-    cacheMocks.getSnapshot.mockReturnValue('100');
+    cacheMocks.getSnapshot.mockImplementation((_, key) =>
+      key === 'wordpress-rest-cutover' ? '100' : undefined,
+    );
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       Response.json([
         createApiItem(42, 'unseeded-legacy-item', '1970-01-01T00:01:30'),

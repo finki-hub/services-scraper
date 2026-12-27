@@ -22,6 +22,8 @@ vi.mock('../src/configuration/config.js', () => ({
 const { AnnouncementsStrategy } =
   await import('../src/strategies/AnnouncementsStrategy.js');
 const { JobsStrategy } = await import('../src/strategies/JobsStrategy.js');
+const { ProjectsStrategy } =
+  await import('../src/strategies/ProjectsStrategy.js');
 
 type Strategy = Pick<InstanceType<typeof AnnouncementsStrategy>, 'getChanges'>;
 
@@ -185,9 +187,18 @@ describe('edited announcements', () => {
     ).resolves.toStrictEqual([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   });
 
-  it('ignores edits in other collections', async () => {
+  it('announces edits of jobs', async () => {
     await expect(
       countPosts(new JobsStrategy(), [
+        ['Рок 5 мај'],
+        ...repeat(['Рок 6 мај'], 7),
+      ]),
+    ).resolves.toStrictEqual([1, 0, 0, 0, 0, 1, 0, 0]);
+  });
+
+  it('ignores edits in other collections', async () => {
+    await expect(
+      countPosts(new ProjectsStrategy(), [
         ['Рок 5 мај'],
         ...repeat(['Рок 6 мај'], 7),
       ]),
