@@ -191,6 +191,7 @@ const setupRun = async (
     count?: number;
     errorDelay?: number;
     oversized?: boolean | number;
+    postText?: string;
     role?: string;
     sendPosts?: boolean;
     stage?: 'acquire' | 'commit' | 'delivery' | 'fetch' | undefined;
@@ -244,7 +245,10 @@ const setupRun = async (
 
           return {
             components: isOversized(index)
-              ? Array.from({ length: 40 }, () => ({ type: 10 }))
+              ? Array.from({ length: 40 }, () => ({
+                  content: options.postText,
+                  type: 10,
+                }))
               : [],
             type: 17,
           } as never;
@@ -287,7 +291,7 @@ const setupRun = async (
     },
   }));
   vi.doMock('discord.js', () => ({
-    ComponentType: { Container: 17 },
+    ComponentType: { Container: 17, TextDisplay: 10 },
     MessageFlagsBitField: { Flags: { IsComponentsV2: 32_768 } },
     WebhookClient: class {
       public send = send;
@@ -311,7 +315,7 @@ const setupRun = async (
     }),
   }));
   vi.doMock('../src/utils/logger.js', () => ({
-    logger: { error: log, info: log },
+    logger: { error: log, info: log, warn: log },
   }));
   vi.doMock('../src/utils/webhooks.js', () => ({
     errorWebhook: { send: errorSend },
@@ -494,6 +498,22 @@ test('reports a partial delivery when an oversized post is skipped', async () =>
   ]);
 
   fixture.assertSafe();
+});
+
+test('delivers a shortened post and logs a warning', async () => {
+  const fixture = await setupRun({ count: 1, oversized: 1, postText: 'Line' });
+  await fixture.run();
+
+  expect(fixture.send).toHaveBeenCalledOnce();
+  expect(fixture.commit).toHaveBeenCalledOnce();
+  expect(fixture.log).toHaveBeenCalledWith(
+    '[delivery] Shortened 1 oversized post(s)',
+  );
+  expect(fixture.terminal()[0]).toMatchObject({
+    confirmed_sent: 1,
+    outcome: 'delivered',
+    skipped: 0,
+  });
 });
 
 test('fails preflight and refetches when a post cannot be serialized', async () => {

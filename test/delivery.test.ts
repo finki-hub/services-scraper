@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest';
 
 import { materializeDeliveryBatches } from '../src/utils/delivery.js';
+import { createThesisContainer } from '../src/utils/thesis.js';
 
 const componentCount = (value: unknown): number => {
   if (Array.isArray(value)) {
@@ -170,4 +171,148 @@ test('packs and skips posts by total text length', () => {
 
   expect(batches.map((batch) => batch.postCount)).toStrictEqual([2, 1]);
   expect(skippedPostCount).toBe(1);
+});
+
+test('shortens an oversized post but keeps its title, link, color and note', () => {
+  const post = builder({
+    // eslint-disable-next-line camelcase -- The name in Discord's API
+    accent_color: 1,
+    components: [
+      {
+        accessory: { media: { url: 'https://example.com/a.png' }, type: 11 },
+        components: [
+          { content: '## Title', type: 10 },
+          { content: 'x'.repeat(3_990), type: 10 },
+        ],
+        type: 9,
+      },
+      { type: 14 },
+      { content: '[Link](https://example.com)', type: 10 },
+    ],
+    type: 17,
+  });
+
+  const { batches, shortenedPostCount, skippedPostCount } =
+    materializeDeliveryBatches([post] as never);
+
+  expect(shortenedPostCount).toBe(1);
+  expect(skippedPostCount).toBe(0);
+  expect(batches).toStrictEqual([
+    {
+      components: [
+        {
+          // eslint-disable-next-line camelcase -- The name in Discord's API
+          accent_color: 1,
+          components: [
+            { content: '## Title', type: 10 },
+            { content: '[Link](https://example.com)', type: 10 },
+            {
+              content:
+                '-# Дел од објавата е изоставен бидејќи е предолга за Discord.',
+              type: 10,
+            },
+          ],
+          type: 17,
+        },
+      ],
+      postCount: 1,
+    },
+  ]);
+});
+
+test('leaves a post at the exact text limit unchanged', () => {
+  const value = {
+    components: [{ content: 'x'.repeat(4_000), type: 10 }],
+    type: 17,
+  };
+  const { batches, shortenedPostCount } = materializeDeliveryBatches([
+    builder(value),
+  ] as never);
+
+  expect(shortenedPostCount).toBe(0);
+  expect(batches[0]?.components).toStrictEqual([value]);
+});
+
+test('shortens a post with too many components, leaving room for the mention', () => {
+  const post = builder({
+    components: Array.from({ length: 45 }, (_, index) => ({
+      content: `Line ${index}`,
+      type: 10,
+    })),
+    type: 17,
+  });
+  const { batches, shortenedPostCount } = materializeDeliveryBatches(
+    [post] as never,
+    builder({ content: '<@&1>', type: 10 }) as never,
+  );
+
+  expect(shortenedPostCount).toBe(1);
+  expect(componentCount(batches[0]?.components)).toBe(40);
+  expect(JSON.stringify(batches)).toContain('Line 0');
+});
+
+test('keeps the title of a shortened post even when it is the longest text', () => {
+  const title = `## ${'t'.repeat(2_300)}`;
+  const post = builder({
+    components: [
+      { content: title, type: 10 },
+      { content: 'x'.repeat(1_900), type: 10 },
+    ],
+    type: 17,
+  });
+  const { batches } = materializeDeliveryBatches([post] as never);
+  const content = JSON.stringify(batches);
+
+  expect(content).toContain(title);
+  expect(content).not.toContain('xxx');
+});
+
+test('keeps the linked title of a thesis, which is not its first text', () => {
+  const thesis = createThesisContainer({
+    content: 'Опис',
+    identity: 'и'.repeat(1_500),
+    people: [{ label: 'Ментор', name: 'м'.repeat(1_000) }],
+    title: 'т'.repeat(2_000),
+    typeLabel: 'Магистерски труд',
+    url: 'https://example.com/thesis.pdf',
+  });
+  const { batches, shortenedPostCount } = materializeDeliveryBatches([thesis]);
+  const content = JSON.stringify(batches);
+
+  expect(shortenedPostCount).toBe(1);
+  expect(content).toContain('ттт](https://example.com/thesis.pdf)');
+  expect(content).not.toContain('иии');
+});
+
+test('drops a title that is too long by itself', () => {
+  const post = builder({
+    components: [
+      { content: 't'.repeat(4_000), type: 10 },
+      { content: 'Details', type: 10 },
+    ],
+    type: 17,
+  });
+  const { batches, shortenedPostCount } = materializeDeliveryBatches([
+    post,
+  ] as never);
+
+  expect(shortenedPostCount).toBe(1);
+  expect(JSON.stringify(batches)).toContain('Details');
+  expect(JSON.stringify(batches)).not.toContain('ttt');
+});
+
+test('skips a post when none of its texts fit', () => {
+  const post = builder({
+    components: [{ content: 'x'.repeat(4_000), type: 10 }],
+    type: 17,
+  });
+  const mention = builder({ content: '<@&1>', type: 10 });
+
+  expect(
+    materializeDeliveryBatches([post] as never, mention as never),
+  ).toStrictEqual({
+    batches: [],
+    shortenedPostCount: 0,
+    skippedPostCount: 1,
+  });
 });

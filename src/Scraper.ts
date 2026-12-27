@@ -243,20 +243,18 @@ export class Scraper {
           this.scraperConfig.role === ''
             ? undefined
             : createMentionComponent(this.scraperConfig.role);
-        const { batches, skippedPostCount } = materializeDeliveryBatches(
-          result.posts.map(({ component }) =>
-            withAccentColor(component, this.scraperConfig.accentColor),
-          ),
-          mention,
-        );
+        const { batches, shortenedPostCount, skippedPostCount } =
+          materializeDeliveryBatches(
+            result.posts.map(({ component }) =>
+              withAccentColor(component, this.scraperConfig.accentColor),
+            ),
+            mention,
+          );
         pending.batches = batches;
         pending.skipped = skippedPostCount;
 
-        if (skippedPostCount > 0) {
-          this.logger.error(
-            `[${this.scraperName}] Skipped ${skippedPostCount} oversized post(s)`,
-          );
-        }
+        this.logOversizedPosts(shortenedPostCount, skippedPostCount);
+
         if (batches.length === 0 && result.posts.length > 0) {
           pending.preflightError = new Error('undeliverable_posts');
         }
@@ -468,6 +466,19 @@ export class Scraper {
     this.logger.error(
       `[${this.scraperName}] Skipped a post rejected by Discord`,
     );
+  }
+
+  private logOversizedPosts(shortened: number, skipped: number): void {
+    if (shortened > 0) {
+      this.logger.warn(
+        `[${this.scraperName}] Shortened ${shortened} oversized post(s)`,
+      );
+    }
+    if (skipped > 0) {
+      this.logger.error(
+        `[${this.scraperName}] Skipped ${skipped} oversized post(s)`,
+      );
+    }
   }
 
   private async notifyRecovery(failedRuns: number): Promise<void> {
