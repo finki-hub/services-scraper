@@ -8,6 +8,7 @@ export const MAX_COMPONENTS_PER_MESSAGE = 40;
 export const MAX_POSTS_PER_MESSAGE = 4;
 export const MAX_TEXT_LENGTH_PER_MESSAGE = 4_000;
 
+const HEADING_REGEX = /^#{1,3} /u;
 const SHORTENED_NOTE =
   '-# Дел од објавата е изоставен бидејќи е предолга за Discord.';
 
@@ -117,8 +118,8 @@ const getTexts = (value: unknown): string[] => {
   ];
 };
 
-// Drops the longest texts first. The first one is the title, so it stays unless
-// it is too long by itself.
+// Drops the longest texts first. The title has the link, so it stays unless it
+// is too long by itself.
 const shortenPost = (
   post: APIMessageTopLevelComponent,
   fits: (candidate: APIMessageTopLevelComponent) => boolean,
@@ -133,15 +134,18 @@ const shortenPost = (
     })),
   });
   const texts = getTexts(post);
-  const keptCount = fits(createPost(texts.slice(0, 1))) ? 1 : 0;
+  const title = texts.find((text) => HEADING_REGEX.test(text)) ?? texts[0];
+  const isTitleKept = title !== undefined && fits(createPost([title]));
 
   while (texts.length > 0) {
     const shortened = createPost(texts);
 
     if (fits(shortened)) return shortened;
 
-    const lengths = texts.slice(keptCount).map((text) => text.length);
-    texts.splice(keptCount + lengths.lastIndexOf(Math.max(...lengths)), 1);
+    const lengths = texts.map((text) =>
+      isTitleKept && text === title ? 0 : text.length,
+    );
+    texts.splice(lengths.lastIndexOf(Math.max(...lengths)), 1);
   }
 
   return undefined;

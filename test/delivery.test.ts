@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest';
 
 import { materializeDeliveryBatches } from '../src/utils/delivery.js';
+import { createThesisContainer } from '../src/utils/thesis.js';
 
 const componentCount = (value: unknown): number => {
   if (Array.isArray(value)) {
@@ -266,10 +267,27 @@ test('keeps the title of a shortened post even when it is the longest text', () 
   expect(content).not.toContain('xxx');
 });
 
+test('keeps the linked title of a thesis, which is not its first text', () => {
+  const thesis = createThesisContainer({
+    content: 'Опис',
+    identity: 'и'.repeat(1_500),
+    people: [{ label: 'Ментор', name: 'м'.repeat(1_000) }],
+    title: 'т'.repeat(2_000),
+    typeLabel: 'Магистерски труд',
+    url: 'https://example.com/thesis.pdf',
+  });
+  const { batches, shortenedPostCount } = materializeDeliveryBatches([thesis]);
+  const content = JSON.stringify(batches);
+
+  expect(shortenedPostCount).toBe(1);
+  expect(content).toContain('ттт](https://example.com/thesis.pdf)');
+  expect(content).not.toContain('иии');
+});
+
 test('drops a title that is too long by itself', () => {
   const post = builder({
     components: [
-      { content: 't'.repeat(4_001), type: 10 },
+      { content: 't'.repeat(4_000), type: 10 },
       { content: 'Details', type: 10 },
     ],
     type: 17,
@@ -280,15 +298,19 @@ test('drops a title that is too long by itself', () => {
 
   expect(shortenedPostCount).toBe(1);
   expect(JSON.stringify(batches)).toContain('Details');
+  expect(JSON.stringify(batches)).not.toContain('ttt');
 });
 
 test('skips a post when none of its texts fit', () => {
   const post = builder({
-    components: [{ content: 'x'.repeat(4_001), type: 10 }],
+    components: [{ content: 'x'.repeat(4_000), type: 10 }],
     type: 17,
   });
+  const mention = builder({ content: '<@&1>', type: 10 });
 
-  expect(materializeDeliveryBatches([post] as never)).toStrictEqual({
+  expect(
+    materializeDeliveryBatches([post] as never, mention as never),
+  ).toStrictEqual({
     batches: [],
     shortenedPostCount: 0,
     skippedPostCount: 1,
