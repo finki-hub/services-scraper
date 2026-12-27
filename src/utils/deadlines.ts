@@ -37,6 +37,16 @@ const DEADLINE_REGEX =
   /(?<!\p{Letter})(?:кра(?:ен|јниот) рок|рок(?:от)?(?=:| за (?:аплик|аплиц|достав|испра|поднес|пријав)))(?!\p{Letter})/giu;
 const ENGLISH_DEADLINE_REGEX = /\bdeadline(?=:)/giu;
 const LAST_DAY_REGEX = /(?<!\p{Letter})(?:најдоцна до|заклучно со)(?= )/giu;
+// The start of a period for doing something, up to its last day.
+const PERIOD_REGEX =
+  /(?<!\p{Letter})од \d{1,2}[\d\p{Letter} .]{0,25}(?:до |[-–] ?)(?=(?:\p{Letter}+, ?)?\d)/giu;
+const EXTENSION_REGEX =
+  /(?<!\p{Letter})(?:отворен|продолжен|се одвива)[ао]? до (?=(?:\p{Letter}+, ?)?\d)/giu;
+const PERIOD_ACTION_REGEX =
+  /(?<!\p{Letter})(?:аплиц|достав|завер(?:ка|ув)|запишув|поднес|пријав(?:ат(?!\p{Letter})|ув)|упис(?:от)?(?!\p{Letter}))/iu;
+// What else has a period, which can be in the same sentence.
+const ACTIVITY_REGEX =
+  /(?<!\p{Letter})(?:курс|настава|обук|пракс|работилниц)/iu;
 // What a last day has to be for.
 const ACTION_REGEX =
   /(?<!\p{Letter})(?:аплицира|достав|заверка|испрат|поднес|пополн|пријав(?:ат|и)(?!\p{Letter})|упис(?:от)?(?!\p{Letter}))/iu;
@@ -47,7 +57,7 @@ const ENGLISH_DATE_REGEX =
   /^: ?(?<name>[a-z]+) (?<day>\d{1,2}), (?<year>20\d{2})(?!\d)/iu;
 // The time has to be the end of the day's hours, not their start.
 const TIME_REGEX =
-  /^(?:(?! од )[^\d.]){0,25}(?<hour>\d{1,2}):(?<minute>\d{2})(?!\d)/iu;
+  /^(?:(?! од )[^\d.]){0,25}(?<hour>\d{1,2}):(?<minute>\d{2})(?!\d| ?(?:до|[-–]))/iu;
 
 type Deadline = { date: string; time: string | undefined };
 
@@ -89,22 +99,39 @@ const findDeadline = (
     findAfter(sentence, LAST_DAY_REGEX).map((deadline) => ({
       deadline,
       isClear: ACTION_REGEX.test(sentence) && !OBJECTION_REGEX.test(sentence),
+      isObjection: OBJECTION_REGEX.test(sentence),
     })),
   );
-  const deadlines = [
-    ...sentences.flatMap((sentence) => [
-      ...findAfter(sentence, DEADLINE_REGEX),
-      ...findAfter(sentence, ENGLISH_DEADLINE_REGEX),
-    ]),
-    ...lastDays.map(({ deadline }) => deadline),
-  ];
+  const explicit = sentences.flatMap((sentence) => [
+    ...findAfter(sentence, DEADLINE_REGEX),
+    ...findAfter(sentence, ENGLISH_DEADLINE_REGEX),
+  ]);
+  const periods = sentences.flatMap((sentence) =>
+    PERIOD_ACTION_REGEX.test(sentence) &&
+    !ACTIVITY_REGEX.test(sentence) &&
+    !OBJECTION_REGEX.test(sentence)
+      ? [
+          ...findAfter(sentence, PERIOD_REGEX),
+          ...findAfter(sentence, EXTENSION_REGEX),
+        ]
+      : [],
+  );
+  // Periods count only when nothing is called a deadline. A last day for
+  // something else does not make them unclear.
+  const isPeriod =
+    periods.length > 0 &&
+    explicit.length === 0 &&
+    lastDays.every(({ isClear, isObjection }) => !isClear && !isObjection);
+  const deadlines = isPeriod
+    ? periods
+    : [...explicit, ...lastDays.map(({ deadline }) => deadline)];
   const [date, ...otherDates] = new Set(deadlines.map((item) => item.date));
 
   if (
     date === undefined ||
     otherDates.length > 0 ||
     date < published ||
-    lastDays.some(({ isClear }) => !isClear)
+    (!isPeriod && lastDays.some(({ isClear }) => !isClear))
   ) {
     return undefined;
   }
