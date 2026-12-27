@@ -2,6 +2,7 @@ import * as cheerio from 'cheerio';
 
 import type { WordPressItem } from './base/WordPressResponse.js';
 
+import { formatDay } from '../utils/calendar.js';
 import { escapeDiscordText, truncateString } from '../utils/components.js';
 import { ERROR_MESSAGES } from '../utils/constants.js';
 import { fetchWithTimeout } from '../utils/fetch.js';
@@ -63,11 +64,13 @@ export class EventsStrategy extends WordPressStrategy {
         // An event without a date of its own shows when it was published.
         if (place === '' && date === published) return;
 
+        const day = formatDay(date.split('.').toReversed().join('-'));
+
         details.set(
           item.id,
           place === ''
-            ? `📅 ${date}`
-            : `📅 ${date} · 📍 ${escapeDiscordText(truncateString(place, MAX_PLACE_LENGTH))}`,
+            ? `📅 ${day}`
+            : `📅 ${day} · 📍 ${escapeDiscordText(truncateString(place, MAX_PLACE_LENGTH))}`,
         );
       });
     } catch (error) {

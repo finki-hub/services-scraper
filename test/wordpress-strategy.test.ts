@@ -491,8 +491,10 @@ describe('WordPress content validation and rendering', () => {
 
     const [placed, dated, undated, unlisted] = await run(new Response(page));
 
-    expect(placed).toContain(String.raw`\n📅 15.10.2026 · 📍 Амфитеатар А1`);
-    expect(dated).toContain(String.raw`\n📅 16.10.2026"`);
+    expect(placed).toContain(
+      String.raw`\n📅 четврток, 15.10.2026 · 📍 Амфитеатар А1`,
+    );
+    expect(dated).toContain(String.raw`\n📅 петок, 16.10.2026"`);
     expect(undated).not.toContain('📅');
     expect(unlisted).not.toContain('📅');
 

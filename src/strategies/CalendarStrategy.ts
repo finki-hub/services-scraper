@@ -23,6 +23,8 @@ import {
   CalendarEventSchema,
   compareEvents,
   diffCalendar,
+  formatCountdown,
+  formatDay,
   parseCalendar,
   toEventKey,
   toLocalDate,
@@ -58,19 +60,22 @@ const hourFormat = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/Skopje',
 });
 
-const formatDate = (date: string): string =>
-  date.split('-').toReversed().join('.');
-
 const formatDates = ({ end, start }: CalendarEvent): string =>
-  start === end
-    ? formatDate(start)
-    : `${formatDate(start)} - ${formatDate(end)}`;
+  start === end ? formatDay(start) : `${formatDay(start)} - ${formatDay(end)}`;
 
 const formatName = ({ name }: CalendarEvent): string =>
   bold(escapeDiscordText(truncateString(name, MAX_NAME_LENGTH)));
 
 const formatEvent = (event: CalendarEvent): string =>
   `- ${formatName(event)}: ${formatDates(event)}`;
+
+const formatReminder = (event: CalendarEvent): string => {
+  const countdown = formatCountdown(event.start, '00:00');
+
+  return countdown === undefined
+    ? formatEvent(event)
+    : `${formatEvent(event)} (${countdown})`;
+};
 
 const formatChange = ({
   current,
@@ -94,7 +99,7 @@ const createPost = (
   upcoming: CalendarEvent[],
 ): PostData => {
   const text = formatSections([
-    ['Наскоро започнува', upcoming.map(formatEvent)],
+    ['Наскоро започнува', upcoming.map(formatReminder)],
     ['Изменети датуми', changed.map(formatChange)],
     ['Додадени датуми', added.map(formatEvent)],
     ['Отстранети датуми', removed.map(formatEvent)],

@@ -11,7 +11,7 @@ import {
   markPostsSeen,
   setSnapshot,
 } from '../utils/cache.js';
-import { formatCountdown, toLocalDate } from '../utils/calendar.js';
+import { formatCountdown, formatDay, toLocalDate } from '../utils/calendar.js';
 import { ERROR_MESSAGES } from '../utils/constants.js';
 import { MastersStrategy } from './MastersStrategy.js';
 
@@ -144,7 +144,7 @@ export class MasterDefencesStrategy extends MastersStrategy {
         date,
         id,
         slot: [
-          `${day}.${month}.${year}`,
+          formatDay(date),
           countdown === undefined ? time : `${time} (${countdown})`,
           place,
         ]
