@@ -40,6 +40,7 @@ import {
 } from '../../utils/html-content.js';
 import { HttpError } from '../../utils/http-error.js';
 import { logger } from '../../utils/logger.js';
+import { findPictures, includesPicture } from '../../utils/pictures.js';
 import { StableChanges } from '../../utils/stable-changes.js';
 import {
   parseWordPressPage,
@@ -259,20 +260,28 @@ export abstract class WordPressStrategy implements ScraperStrategy {
     }
 
     const image = item._embedded?.['wp:featuredmedia']?.[0]?.source_url;
+    const pictures = this.includeContent
+      ? findPictures(item.content?.rendered ?? '', item.link)
+      : [];
+    const component =
+      image === undefined ||
+      image.includes(PLACEHOLDER_IMAGE) ||
+      // It is shown larger with the other pictures.
+      includesPicture(pictures, image)
+        ? new ContainerBuilder().addTextDisplayComponents(textDisplayComponents)
+        : new ContainerBuilder().addSectionComponents((section) =>
+            section
+              .addTextDisplayComponents(textDisplayComponents)
+              .setThumbnailAccessory((thumbnail) => thumbnail.setURL(image)),
+          );
 
-    return {
-      component:
-        image === undefined || image.includes(PLACEHOLDER_IMAGE)
-          ? new ContainerBuilder().addTextDisplayComponents(
-              textDisplayComponents,
-            )
-          : new ContainerBuilder().addSectionComponents((section) =>
-              section
-                .addTextDisplayComponents(textDisplayComponents)
-                .setThumbnailAccessory((thumbnail) => thumbnail.setURL(image)),
-            ),
-      id: this.getId(item),
-    };
+    if (pictures.length > 0) {
+      component.addMediaGalleryComponents((gallery) =>
+        gallery.addItems(pictures.map((url) => ({ media: { url } }))),
+      );
+    }
+
+    return { component, id: this.getId(item) };
   }
 
   private async fetchItems(
