@@ -2,14 +2,17 @@ import * as cheerio from 'cheerio';
 
 import type { WordPressItem } from './base/WordPressResponse.js';
 
-import { formatDay } from '../utils/calendar.js';
+import { formatDay, toLocalDate } from '../utils/calendar.js';
 import { escapeDiscordText, truncateString } from '../utils/components.js';
 import { ERROR_MESSAGES } from '../utils/constants.js';
 import { fetchWithTimeout } from '../utils/fetch.js';
 import { HttpError } from '../utils/http-error.js';
 import { logger } from '../utils/logger.js';
 import { errorCategory } from '../utils/safe-error.js';
-import { WordPressStrategy } from './base/WordPressStrategy.js';
+import {
+  type PostDetail,
+  WordPressStrategy,
+} from './base/WordPressStrategy.js';
 
 const EVENTS_URL = 'https://finki.ukim.mk/events/';
 const DATE_REGEX = /^\d{2}\.\d{2}\.\d{4}$/u;
@@ -28,11 +31,14 @@ const normalize = (text: string): string =>
 export class EventsStrategy extends WordPressStrategy {
   public collection = 'event';
 
+  public override reportsEdits = true;
+
   // The date and place of an event are only on the page that lists the events.
   protected override async fetchDetails(
     items: readonly WordPressItem[],
-  ): Promise<ReadonlyMap<number, string>> {
-    const details = new Map<number, string>();
+  ): Promise<ReadonlyMap<number, PostDetail>> {
+    const details = new Map<number, PostDetail>();
+    const today = toLocalDate(Date.now());
 
     try {
       const response = await fetchWithTimeout(EVENTS_URL);
@@ -64,14 +70,17 @@ export class EventsStrategy extends WordPressStrategy {
         // An event without a date of its own shows when it was published.
         if (place === '' && date === published) return;
 
-        const day = formatDay(date.split('.').toReversed().join('-'));
+        const isoDate = date.split('.').toReversed().join('-');
+        const day = formatDay(isoDate);
 
-        details.set(
-          item.id,
-          place === ''
-            ? `📅 ${day}`
-            : `📅 ${day} · 📍 ${escapeDiscordText(truncateString(place, MAX_PLACE_LENGTH))}`,
-        );
+        details.set(item.id, {
+          facts: place === '' ? date : `${date}, ${place}`,
+          isOver: isoDate < today,
+          line:
+            place === ''
+              ? `📅 ${day}`
+              : `📅 ${day} · 📍 ${escapeDiscordText(truncateString(place, MAX_PLACE_LENGTH))}`,
+        });
       });
     } catch (error) {
       // An event is still worth announcing without them.

@@ -141,7 +141,9 @@ describe('WordPress collection and identity behavior', () => {
     cacheMocks.getSeenPostIds.mockReturnValue(
       new Set([canonicalId, 'https://finki.ukim.mk/mk/content/legacy']),
     );
-    cacheMocks.getSnapshot.mockReturnValue('100');
+    cacheMocks.getSnapshot.mockImplementation((_, key) =>
+      key === 'wordpress-rest-cutover' ? '100' : undefined,
+    );
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       Response.json([
         createApiItem(),
@@ -170,7 +172,9 @@ describe('WordPress collection and identity behavior', () => {
     cacheMocks.getSeenPostIds.mockReturnValue(
       new Set(['wordpress:jobs-and-internships:1']),
     );
-    cacheMocks.getSnapshot.mockReturnValue('100');
+    cacheMocks.getSnapshot.mockImplementation((_, key) =>
+      key === 'wordpress-rest-cutover' ? '100' : undefined,
+    );
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       Response.json([createApiItem({ id: 42 }), createApiItem({ id: 43 })]),
     );

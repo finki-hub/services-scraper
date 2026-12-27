@@ -29,15 +29,24 @@ export type ContentChange = {
   sections: Array<[label: string, entries: string[]]>;
 };
 
-export type SavedContent = { html: string; title: string };
+export type SavedContent = {
+  // Such as the date and place of an event, which are not in its text.
+  facts?: string | undefined;
+  html: string;
+  title: string;
+};
 
 type LinePair = { current: string; previous: string };
 
 const withoutSpaces = (text: string): string =>
   text.replaceAll(WHITESPACE_REGEX, '');
 
-const getFingerprint = (title: string, content: PlainContent): string =>
+const getFingerprint = (
+  { facts = '', title }: SavedContent,
+  content: PlainContent,
+): string =>
   JSON.stringify([
+    withoutSpaces(facts),
     withoutSpaces(title),
     withoutSpaces(content.lines.join('')),
     content.links.keys().toArray().toSorted(KEY_COLLATOR.compare),
@@ -158,9 +167,17 @@ export const getContentChange = (
 ): ContentChange | undefined => {
   const oldContent = readPlainContent(previous.html, base, previous.title);
   const newContent = readPlainContent(current.html, base, current.title);
-  const fingerprint = getFingerprint(current.title, newContent);
+  // Facts that were not known before are not an edit.
+  const oldFacts = previous.facts ?? current.facts ?? '';
+  const newFacts = current.facts ?? oldFacts;
+  const fingerprint = getFingerprint(
+    { ...current, facts: newFacts },
+    newContent,
+  );
 
-  if (fingerprint === getFingerprint(previous.title, oldContent)) {
+  if (
+    fingerprint === getFingerprint({ ...previous, facts: oldFacts }, oldContent)
+  ) {
     return undefined;
   }
 
@@ -178,10 +195,19 @@ export const getContentChange = (
       ? []
       : [{ current: current.title, previous: previous.title }];
 
+  const facts =
+    withoutSpaces(oldFacts) === withoutSpaces(newFacts)
+      ? []
+      : [{ current: newFacts, previous: oldFacts }];
+
   return {
     fingerprint,
     sections: [
       ['Изменет наслов', titles.map((pair) => toItem(formatPair(pair)))],
+      [
+        'Изменет датум или место',
+        facts.map((pair) => toItem(formatPair(pair))),
+      ],
       ['Изменет текст', pairs.map((pair) => toItem(formatPair(pair)))],
       ['Додаден текст', added.map((line) => toItem(formatText(line)))],
       [
