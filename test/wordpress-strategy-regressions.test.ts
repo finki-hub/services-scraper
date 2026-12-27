@@ -65,6 +65,24 @@ describe('WordPress strategy regressions', () => {
     ]);
   });
 
+  it('shows the deadline of a post under its title', async () => {
+    cacheMocks.getSeenPostIds.mockReturnValue(new Set());
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json([
+        {
+          ...createApiItem(42, 'job', '2026-12-07T10:00:00'),
+          content: { rendered: '<p>Рок за пријавување: 16.12.2026</p>' },
+        },
+      ]),
+    );
+
+    const { posts } = await getJobChanges(20);
+
+    expect(JSON.stringify(posts[0]?.component)).toContain(
+      String.raw`/job/)\n⏰ Рок: среда, 16.12.2026 (<t:1797461940:R>)`,
+    );
+  });
+
   it('accepts a timezone-qualified WordPress publication date', async () => {
     cacheMocks.getLatestLegacySeenAt.mockReturnValue(100);
     cacheMocks.getSeenPostIds.mockReturnValue(new Set(['legacy-id']));

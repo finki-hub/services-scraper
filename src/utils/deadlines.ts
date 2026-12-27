@@ -1,0 +1,126 @@
+import { formatCountdown, formatDay } from './calendar.js';
+
+const MONTHS = [
+  'јануари',
+  'февруари',
+  'март',
+  'април',
+  'мај',
+  'јуни',
+  'јули',
+  'август',
+  'септември',
+  'октомври',
+  'ноември',
+  'декември',
+];
+const ENGLISH_MONTHS = [
+  'january',
+  'february',
+  'march',
+  'april',
+  'may',
+  'june',
+  'july',
+  'august',
+  'september',
+  'october',
+  'november',
+  'december',
+];
+
+const SENTENCE_REGEX = /(?<=[!?]|\p{Letter}\.)\s+(?=\p{Uppercase_Letter})/u;
+// A deadline by itself, unlike the "рок" that is a period for enrolment.
+const DEADLINE_REGEX =
+  /(?<!\p{Letter})(?:кра(?:ен|јниот) рок|рок(?:от)?(?=:| за (?:аплик|аплиц|достав|испра|поднес|пријав)))(?!\p{Letter})/giu;
+const ENGLISH_DEADLINE_REGEX = /\bdeadline(?=:)/giu;
+const LAST_DAY_REGEX = /(?<!\p{Letter})(?:најдоцна до|заклучно со)(?= )/giu;
+// What a last day has to be for.
+const ACTION_REGEX =
+  /(?<!\p{Letter})(?:аплицира|достав|заверка|испрат|поднес|пополн|пријав(?:ат|и)(?!\p{Letter})|упис(?:от)?(?!\p{Letter}))/iu;
+const OBJECTION_REGEX = /жалб|забелешк|приговор/iu;
+const DATE_REGEX =
+  /^\D{0,100}(?<day>\d{1,2})(?:\. ?(?<month>\d{1,2})\. ?| (?<name>\p{Letter}+) )(?<year>20\d{2})(?!\d)/u;
+const ENGLISH_DATE_REGEX =
+  /^: ?(?<name>[a-z]+) (?<day>\d{1,2}), (?<year>20\d{2})(?!\d)/iu;
+// The time has to be the end of the day's hours, not their start.
+const TIME_REGEX =
+  /^(?:(?! од )[^\d.]){0,25}(?<hour>\d{1,2}):(?<minute>\d{2})(?!\d)/iu;
+
+type Deadline = { date: string; time: string | undefined };
+
+const parseDeadline = (text: string): Deadline | undefined => {
+  const match = DATE_REGEX.exec(text) ?? ENGLISH_DATE_REGEX.exec(text);
+
+  if (match?.groups === undefined) return undefined;
+
+  const { day = '', month, name = '', year } = match.groups;
+  const monthName = name.toLowerCase();
+  const monthNumber =
+    month ??
+    Math.max(MONTHS.indexOf(monthName), ENGLISH_MONTHS.indexOf(monthName)) + 1;
+  const time = TIME_REGEX.exec(text.slice(match[0].length))?.groups;
+
+  return {
+    date: `${year}-${String(monthNumber).padStart(2, '0')}-${day.padStart(2, '0')}`,
+    time: time && `${time['hour']?.padStart(2, '0')}:${time['minute']}`,
+  };
+};
+
+const findAfter = (sentence: string, regex: RegExp): Deadline[] =>
+  sentence
+    .matchAll(regex)
+    .map(({ 0: phrase, index }) =>
+      parseDeadline(sentence.slice(index + phrase.length)),
+    )
+    .filter((deadline) => deadline !== undefined)
+    .toArray();
+
+/**
+ * Finds the deadline of a post. A wrong one is worse than none, so there is
+ * none when the text has several, or when it is unclear what one is for.
+ *
+ * @param lines - The text of the post.
+ * @param published - The ISO date when it was published.
+ * @returns The line that shows the deadline, if there is one.
+ */
+export const formatDeadline = (
+  lines: string[],
+  published: string,
+): string | undefined => {
+  const sentences = lines.flatMap((line) => line.split(SENTENCE_REGEX));
+  const lastDays = sentences.flatMap((sentence) =>
+    findAfter(sentence, LAST_DAY_REGEX).map((deadline) => ({
+      deadline,
+      isClear: ACTION_REGEX.test(sentence) && !OBJECTION_REGEX.test(sentence),
+    })),
+  );
+  const deadlines = [
+    ...sentences.flatMap((sentence) => [
+      ...findAfter(sentence, DEADLINE_REGEX),
+      ...findAfter(sentence, ENGLISH_DEADLINE_REGEX),
+    ]),
+    ...lastDays.map(({ deadline }) => deadline),
+  ];
+  const [date, ...otherDates] = new Set(deadlines.map((item) => item.date));
+
+  if (
+    date === undefined ||
+    otherDates.length > 0 ||
+    date < published ||
+    lastDays.some(({ isClear }) => !isClear)
+  ) {
+    return undefined;
+  }
+
+  const times = new Set(deadlines.flatMap((item) => item.time ?? []));
+  const [time] = times.size === 1 ? times : [];
+  const countdown = formatCountdown(date, time ?? '23:59');
+
+  // The date or time does not exist.
+  if (countdown === undefined) return undefined;
+
+  const day = [formatDay(date), time].filter((part) => part !== undefined);
+
+  return `⏰ Рок: ${day.join(', ')} (${countdown})`;
+};
