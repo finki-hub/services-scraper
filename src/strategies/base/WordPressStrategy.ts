@@ -116,6 +116,8 @@ export type PostDetail = {
 type Edit = {
   change: ContentChange;
   content: SavedContent;
+  // Shown under the title.
+  facts: string[];
   id: string;
   isOver: boolean;
   isStable: boolean;
@@ -387,6 +389,9 @@ export abstract class WordPressStrategy implements ScraperStrategy {
         edits.push({
           change,
           content,
+          facts: [detail?.line, this.getDeadline(item, known)].filter(
+            (line) => line !== undefined,
+          ),
           id,
           isOver: detail?.isOver ?? false,
           isStable,
@@ -398,14 +403,24 @@ export abstract class WordPressStrategy implements ScraperStrategy {
     return { contents, edits };
   }
 
-  private getDeadline(item: WordPressItem): string | undefined {
+  private getDeadline(
+    item: WordPressItem,
+    previous?: SavedContent,
+  ): string | undefined {
     const { lines } = readPlainContent(
       item.content?.rendered ?? '',
       item.link,
       this.getTitle(item),
     );
+    const previousLines =
+      previous &&
+      readPlainContent(previous.html, item.link, previous.title).lines;
 
-    return formatDeadline(lines, toLocalDate(item.date_gmt * 1_000));
+    return formatDeadline(
+      lines,
+      toLocalDate(item.date_gmt * 1_000),
+      previousLines,
+    );
   }
 
   private getEdits(
@@ -456,8 +471,11 @@ export abstract class WordPressStrategy implements ScraperStrategy {
             !isOver &&
             change.sections.some(([, entries]) => entries.length > 0),
         )
-        .map(({ change, content, link }) => ({
-          component: createContentChangeComponent(content.title, link, change),
+        .map(({ change, content, facts, link }) => ({
+          component: createContentChangeComponent(content.title, link, {
+            facts,
+            sections: change.sections,
+          }),
           id: null,
         })),
     };

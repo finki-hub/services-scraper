@@ -226,18 +226,28 @@ export const getContentChange = (
 export const createContentChangeComponent = (
   title: string,
   link: string,
-  { sections }: ContentChange,
+  {
+    facts,
+    sections,
+  }: Pick<ContentChange, 'sections'> & {
+    // Lines about the current version, shown under the title.
+    facts: string[];
+  },
 ): ContainerBuilder =>
   new ContainerBuilder().addTextDisplayComponents(
     (display) =>
       display.setContent(
-        `${heading(
-          hyperlink(
-            escapeLinkText(truncateString(title, MAX_TITLE_LENGTH)),
-            link,
+        [
+          heading(
+            hyperlink(
+              escapeLinkText(truncateString(title, MAX_TITLE_LENGTH)),
+              link,
+            ),
+            HeadingLevel.Three,
           ),
-          HeadingLevel.Three,
-        )}\n-# Објавата е изменета`,
+          '-# Објавата е изменета',
+          ...facts,
+        ].join('\n'),
       ),
     (display) => display.setContent(formatSections(sections)),
   );

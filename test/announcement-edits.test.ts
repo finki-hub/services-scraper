@@ -118,6 +118,21 @@ describe('edited announcements', () => {
     ).resolves.toStrictEqual([0, 0, 0, 0, 0, 0]);
   });
 
+  it('shows the deadline of an edited post', async () => {
+    const strategy = new AnnouncementsStrategy();
+    const moved = 'Рок за пријавување: 22.10.2026.';
+    await countPosts(strategy, [
+      ['Рок за пријавување: 15.10.2026.'],
+      ...repeat([moved], 4),
+    ]);
+
+    const posts = await check(strategy, [moved]);
+
+    expect(JSON.stringify(posts)).toContain(
+      String.raw`-# Објавата е изменета\n⏰ Рок: ~~четврток, 15.10.2026~~ → четврток, 22.10.2026 (<t:`,
+    );
+  });
+
   it('says nothing about an edit that is undone', async () => {
     await expect(
       countPosts(new AnnouncementsStrategy(), [

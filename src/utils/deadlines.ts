@@ -1,3 +1,5 @@
+import { strikethrough } from 'discord.js';
+
 import { formatCountdown, formatDay } from './calendar.js';
 
 const MONTHS = [
@@ -76,18 +78,12 @@ const findAfter = (sentence: string, regex: RegExp): Deadline[] =>
     .filter((deadline) => deadline !== undefined)
     .toArray();
 
-/**
- * Finds the deadline of a post. A wrong one is worse than none, so there is
- * none when the text has several, or when it is unclear what one is for.
- *
- * @param lines - The text of the post.
- * @param published - The ISO date when it was published.
- * @returns The line that shows the deadline, if there is one.
- */
-export const formatDeadline = (
+// A wrong deadline is worse than none, so there is none when the text has
+// several, or when it is unclear what one is for.
+const findDeadline = (
   lines: string[],
   published: string,
-): string | undefined => {
+): undefined | { countdown: string; day: string } => {
   const sentences = lines.flatMap((line) => line.split(SENTENCE_REGEX));
   const lastDays = sentences.flatMap((sentence) =>
     findAfter(sentence, LAST_DAY_REGEX).map((deadline) => ({
@@ -122,5 +118,31 @@ export const formatDeadline = (
 
   const day = [formatDay(date), time].filter((part) => part !== undefined);
 
-  return `⏰ Рок: ${day.join(', ')} (${countdown})`;
+  return { countdown, day: day.join(', ') };
+};
+
+/**
+ * Finds the deadline of a post.
+ *
+ * @param lines - The text of the post.
+ * @param published - The ISO date when it was published.
+ * @param previousLines - The text before the post was edited, if it was.
+ * @returns The line that shows the deadline, if there is one.
+ */
+export const formatDeadline = (
+  lines: string[],
+  published: string,
+  previousLines: string[] = [],
+): string | undefined => {
+  const deadline = findDeadline(lines, published);
+
+  if (deadline === undefined) return undefined;
+
+  const previous = findDeadline(previousLines, published);
+  const change =
+    previous === undefined || previous.day === deadline.day
+      ? ''
+      : `${strikethrough(previous.day)} → `;
+
+  return `⏰ Рок: ${change}${deadline.day} (${deadline.countdown})`;
 };

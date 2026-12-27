@@ -134,7 +134,7 @@ describe('getContentChange', () => {
     const { components } = createContentChangeComponent(
       'Наслов '.repeat(100),
       LINK,
-      change,
+      { facts: [], sections: change.sections },
     ).toJSON();
     const text = components
       .map((component) => ('content' in component ? component.content : ''))

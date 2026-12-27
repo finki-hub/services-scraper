@@ -67,4 +67,28 @@ describe('formatDeadline', () => {
       ),
     ).toBe('⏰ Рок: среда, 16.12.2026 (<t:1797461940:R>)');
   });
+
+  it.each([
+    [
+      'the previous one when it was moved',
+      'Рок за пријавување: 14.12.2026.',
+      '⏰ Рок: ~~понеделник, 14.12.2026~~ → среда, 16.12.2026 (<t:1797461940:R>)',
+    ],
+    [
+      'only the current one when it is the same',
+      'Краен рок: 16.12.2026.',
+      '⏰ Рок: среда, 16.12.2026 (<t:1797461940:R>)',
+    ],
+    [
+      'only the current one when there was none',
+      'Почитувани,',
+      '⏰ Рок: среда, 16.12.2026 (<t:1797461940:R>)',
+    ],
+  ])('shows %s', (_, previous, expected) => {
+    expect(
+      formatDeadline(['Рок за пријавување: 16.12.2026.'], PUBLISHED, [
+        previous,
+      ]),
+    ).toBe(expected);
+  });
 });
