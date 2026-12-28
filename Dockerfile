@@ -18,5 +18,8 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
 
+# A successful run of any scraper dates the file to that scraper's next run.
+HEALTHCHECK --interval=1m --timeout=5s --start-period=30m CMD test -n "$(find /tmp/heartbeat -mmin -30)"
+
 # Run node directly (same as the `start` script) so SIGTERM reaches the app and analytics flush on stop.
 ENTRYPOINT [ "node", "dist/index.js" ]

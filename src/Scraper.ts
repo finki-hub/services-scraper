@@ -28,6 +28,7 @@ import {
   formatSafeErrorDetails,
   getSafeErrorDetails,
 } from './utils/error-details.js';
+import { beat } from './utils/heartbeat.js';
 import { attachImages } from './utils/images.js';
 import { logger } from './utils/logger.js';
 import { errorCategory } from './utils/safe-error.js';
@@ -154,7 +155,9 @@ export class Scraper {
       const failed = run.status === 'error';
 
       await this.trackRunOutcome(failed);
-      await Scraper.sleep(this.getNextDelay(failed));
+      const delay = this.getNextDelay(failed);
+      if (!failed) await beat(delay);
+      await Scraper.sleep(delay);
     }
   }
 
