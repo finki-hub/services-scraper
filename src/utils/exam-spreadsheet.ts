@@ -28,6 +28,7 @@ const HEADER_ROW = 2;
 const REFERENCE_REGEX = /^(?<column>[A-Z]+)(?<row>\d+)$/u;
 const CLOCK_REGEX = /^(?<hours>\d{1,2}):(?<minutes>\d{2})$/u;
 const FRACTION_REGEX = /^0?\.\d+$/u;
+const DIGIT_REGEX = /\d/u;
 const LETTER_REGEX = /\p{Letter}/u;
 
 const clean = (text: string): string => text.replaceAll(/\s+/gu, ' ').trim();
@@ -312,9 +313,11 @@ const parseListSheet = (sheet: Sheet): Exam[] | undefined => {
 
     const { column, row } = parsePosition(key);
 
-    // A note next to a subject, such as "нема колоквиум".
+    // A note next to a subject, such as "нема колоквиум". Digits may be a date,
+    // time or room, which must not be ignored.
     if (
       column === 2 &&
+      !DIGIT_REGEX.test(text) &&
       LETTER_REGEX.test(sheet.cells.get(toKey(row, 1)) ?? '')
     ) {
       continue;

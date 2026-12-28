@@ -1,4 +1,5 @@
 import { strToU8, zipSync } from 'fflate';
+import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { StrategyResult } from '../src/lib/Scraper.js';
@@ -22,6 +23,8 @@ const LINK = 'https://files.sharepoint.com/:x:/g/exams';
 const TARGET = 'https://files.sharepoint.com/exams.xlsx';
 const TITLE = 'Winter exams';
 const NOTICE_BOARD_URL = 'https://finki.ukim.mk/announcements/';
+const LIST_NAME = 'По договор';
+const LISTED_SUBJECT = 'Визуелизација';
 const STABLE_CHECKS = 5;
 const HIDDEN_REGEX = /\+ уште \d+ промени/u;
 
@@ -174,7 +177,7 @@ describe('exam spreadsheet parsing', () => {
           },
           ['B3:B4', 'C3:D5', 'E3:E4'],
         ),
-        { cells: { A1: 'Визуелизација', C9: ',' }, name: 'По договор' },
+        { cells: { A1: LISTED_SUBJECT, C9: ',' }, name: LIST_NAME },
       ]),
     );
 
@@ -194,9 +197,9 @@ describe('exam spreadsheet parsing', () => {
           time: '08:00 - 09:30',
         },
         {
-          date: 'По договор',
+          date: LIST_NAME,
           rooms: [],
-          subject: 'Визуелизација',
+          subject: LISTED_SUBJECT,
           time: '',
         },
       ]),
@@ -216,16 +219,30 @@ describe('exam spreadsheet parsing', () => {
       createWorkbook([
         PHYSICS,
         {
-          cells: { A1: 'Визуелизација', B1: 'нема колоквиум' },
-          name: 'По договор',
+          cells: { A1: LISTED_SUBJECT, B1: 'нема колоквиум' },
+          name: LIST_NAME,
         },
       ]),
     );
 
     expect(exams?.map(({ subject }) => subject).toSorted()).toStrictEqual([
-      'Визуелизација',
+      LISTED_SUBJECT,
       'Физика',
     ]);
+  });
+
+  it('does not ignore a date next to a listed subject', () => {
+    const { exams } = parseExamSpreadsheet(
+      createWorkbook([
+        PHYSICS,
+        {
+          cells: { A1: LISTED_SUBJECT, B1: '20 јануари во 10:00' },
+          name: LIST_NAME,
+        },
+      ]),
+    );
+
+    expect(exams).toBeUndefined();
   });
 
   it('ignores a stray note below the table', () => {
@@ -408,13 +425,14 @@ describe('exam change notifications', () => {
     expect(text).not.toContain('Отстранети');
   });
 
-  it('records a spreadsheet silently once it can be read', async () => {
-    const strategy = new ExamsStrategy();
-    await runChecks(
-      strategy,
-      [PHYSICS, { cells: { B7: 'Физика' }, name: 'Нов' }],
-      1,
+  it('records an unchanged spreadsheet silently once it can be read', async () => {
+    const { text } = parseExamSpreadsheet(createWorkbook([PHYSICS]));
+    const fingerprint = createHash('sha256').update(text).digest('hex');
+    cache.snapshots.set(
+      'spreadsheets',
+      JSON.stringify({ [LINK]: { fingerprint } }),
     );
+    const strategy = new ExamsStrategy();
     const readable = await runChecks(strategy, [PHYSICS], STABLE_CHECKS + 1);
     const changed = await runChecks(
       strategy,
@@ -425,6 +443,20 @@ describe('exam change notifications', () => {
     expect(new Set(readable.counts)).toStrictEqual(new Set([0]));
     expect(changed.counts.at(-1)).toBe(1);
     expect(changed.text).toContain('Изменети испити');
+  });
+
+  it('announces a spreadsheet that can be read after an edit', async () => {
+    const strategy = new ExamsStrategy();
+    const list = { cells: { A1: LISTED_SUBJECT }, name: LIST_NAME };
+    await runChecks(strategy, [list], 1);
+    const { counts, text } = await runChecks(
+      strategy,
+      [PHYSICS, list],
+      STABLE_CHECKS + 1,
+    );
+
+    expect(counts).toStrictEqual([0, 0, 0, 0, 1, 0]);
+    expect(text).toContain('Распоредот е ажуриран.');
   });
 
   it('keeps a large update within the Discord limit', async () => {
@@ -438,7 +470,7 @@ describe('exam change notifications', () => {
     await runChecks(strategy, [PHYSICS], 1);
     const { text } = await runChecks(
       strategy,
-      [PHYSICS, { cells: list, name: 'По договор' }],
+      [PHYSICS, { cells: list, name: LIST_NAME }],
       STABLE_CHECKS,
     );
 

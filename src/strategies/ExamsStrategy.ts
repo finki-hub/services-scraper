@@ -27,7 +27,10 @@ const SpreadsheetSchema = z.object({
 });
 const SnapshotSchema = z.record(z.string(), SpreadsheetSchema);
 
-type CurrentSpreadsheet = Spreadsheet & { unplaced: string[] };
+type CurrentSpreadsheet = Spreadsheet & {
+  textFingerprint: string;
+  unplaced: string[];
+};
 type Spreadsheet = z.infer<typeof SpreadsheetSchema>;
 
 const isSpreadsheetLink = (link: string): boolean => {
@@ -78,6 +81,9 @@ const downloadSpreadsheet = async (link: string): Promise<Uint8Array> => {
   return readBody(response, MAX_DOWNLOAD_SIZE);
 };
 
+const createFingerprint = (text: string): string =>
+  createHash('sha256').update(text).digest('hex');
+
 const readSpreadsheet = async (link: string): Promise<CurrentSpreadsheet> => {
   const { exams, text, unplaced } = parseExamSpreadsheet(
     await downloadSpreadsheet(link),
@@ -85,17 +91,20 @@ const readSpreadsheet = async (link: string): Promise<CurrentSpreadsheet> => {
 
   return {
     exams,
-    fingerprint: createHash('sha256')
-      .update(exams === undefined ? text : JSON.stringify(exams))
-      .digest('hex'),
+    fingerprint: createFingerprint(
+      exams === undefined ? text : JSON.stringify(exams),
+    ),
+    textFingerprint: createFingerprint(text),
     unplaced,
   };
 };
 
-// Without saved exams, a spreadsheet that can now be read has nothing to be
-// compared with.
-const isNewlyReadable = (known: Spreadsheet, current: Spreadsheet): boolean =>
-  known.exams === undefined && current.exams !== undefined;
+// A spreadsheet saved without exams has the fingerprint of its text, so a match
+// means that only the parser has changed since then.
+const isNewlyReadable = (
+  known: Spreadsheet,
+  { textFingerprint }: CurrentSpreadsheet,
+): boolean => known.fingerprint === textFingerprint;
 
 const createPost = (
   title: string,
