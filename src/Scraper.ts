@@ -154,9 +154,10 @@ export class Scraper {
 
       const failed = run.status === 'error';
 
-      if (!failed) await beat();
       await this.trackRunOutcome(failed);
-      await Scraper.sleep(this.getNextDelay(failed));
+      const delay = this.getNextDelay(failed);
+      if (!failed) await beat(delay);
+      await Scraper.sleep(delay);
     }
   }
 
