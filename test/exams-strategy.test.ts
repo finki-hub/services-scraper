@@ -211,6 +211,23 @@ describe('exam spreadsheet parsing', () => {
     expect(exams).toBeUndefined();
   });
 
+  it('ignores a note next to a listed subject', () => {
+    const { exams } = parseExamSpreadsheet(
+      createWorkbook([
+        PHYSICS,
+        {
+          cells: { A1: 'Визуелизација', B1: 'нема колоквиум' },
+          name: 'По договор',
+        },
+      ]),
+    );
+
+    expect(exams?.map(({ subject }) => subject).toSorted()).toStrictEqual([
+      'Визуелизација',
+      'Физика',
+    ]);
+  });
+
   it('ignores a stray note below the table', () => {
     const { exams, unplaced } = parseExamSpreadsheet(
       createWorkbook([createDay({ B3: 'Физика', B9: 'з' })]),
@@ -389,6 +406,25 @@ describe('exam change notifications', () => {
     expect(counts.at(-1)).toBe(1);
     expect(text).toContain('Распоредот е ажуриран.');
     expect(text).not.toContain('Отстранети');
+  });
+
+  it('records a spreadsheet silently once it can be read', async () => {
+    const strategy = new ExamsStrategy();
+    await runChecks(
+      strategy,
+      [PHYSICS, { cells: { B7: 'Физика' }, name: 'Нов' }],
+      1,
+    );
+    const readable = await runChecks(strategy, [PHYSICS], STABLE_CHECKS + 1);
+    const changed = await runChecks(
+      strategy,
+      [createDay({ B5: 'Физика' })],
+      STABLE_CHECKS,
+    );
+
+    expect(new Set(readable.counts)).toStrictEqual(new Set([0]));
+    expect(changed.counts.at(-1)).toBe(1);
+    expect(changed.text).toContain('Изменети испити');
   });
 
   it('keeps a large update within the Discord limit', async () => {

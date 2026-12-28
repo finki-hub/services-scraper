@@ -310,7 +310,17 @@ const parseListSheet = (sheet: Sheet): Exam[] | undefined => {
       continue;
     }
 
-    if (parsePosition(key).column !== 1) return undefined;
+    const { column, row } = parsePosition(key);
+
+    // A note next to a subject, such as "нема колоквиум".
+    if (
+      column === 2 &&
+      LETTER_REGEX.test(sheet.cells.get(toKey(row, 1)) ?? '')
+    ) {
+      continue;
+    }
+
+    if (column !== 1) return undefined;
 
     subjects.add(text);
   }

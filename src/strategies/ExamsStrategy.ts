@@ -92,6 +92,11 @@ const readSpreadsheet = async (link: string): Promise<CurrentSpreadsheet> => {
   };
 };
 
+// Without saved exams, a spreadsheet that can now be read has nothing to be
+// compared with.
+const isNewlyReadable = (known: Spreadsheet, current: Spreadsheet): boolean =>
+  known.exams === undefined && current.exams !== undefined;
+
 const createPost = (
   title: string,
   link: string,
@@ -140,7 +145,7 @@ export class ExamsStrategy implements ScraperStrategy {
         continue;
       }
 
-      if (known === undefined) {
+      if (known === undefined || isNewlyReadable(known, current)) {
         this.changes.forget(link);
         next.set(link, current);
         continue;
