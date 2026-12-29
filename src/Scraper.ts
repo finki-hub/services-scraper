@@ -33,9 +33,7 @@ import { attachImages } from './utils/images.js';
 import { logger } from './utils/logger.js';
 import { errorCategory } from './utils/safe-error.js';
 import { createStrategy } from './utils/strategies.js';
-import { errorWebhook } from './utils/webhooks.js';
 
-const ERROR_ALERT_COOLDOWN_MS = 6 * 60 * 60_000;
 const MAX_ERROR_BACKOFF_MS = 15 * 60_000;
 const RECOVERY_SUCCESS_THRESHOLD = 2;
 
@@ -55,18 +53,11 @@ export class Scraper {
     return this.scraperName;
   }
 
-  private alertActive = false;
-
   private consecutiveFailures = 0;
 
   private consecutiveSuccesses = 0;
 
   private cookie: string | undefined;
-
-  private readonly lastErrorAlerts = new Map<
-    ScrapeRunEvent['reason'],
-    number
-  >();
 
   private readonly logger: Logger;
 
@@ -123,7 +114,7 @@ export class Scraper {
         source: this.scraperName,
         status: 'success',
       };
-      this.logger.info(`[${this.scraperName}] ${LOG_MESSAGES.searching}`);
+      this.logger.debug(`[${this.scraperName}] ${LOG_MESSAGES.searching}`);
 
       try {
         if (this.pendingDelivery === undefined) {
@@ -146,7 +137,7 @@ export class Scraper {
           run.reason = reasons[run.phase];
         }
         if (run.phase === 'cookie_validation') this.cookie = undefined;
-        await this.handleError(error, run);
+        this.handleError(error, run);
       } finally {
         run.ms = Math.round(performance.now() - start);
         captureScrapeRun(run);
@@ -154,7 +145,7 @@ export class Scraper {
 
       const failed = run.status === 'error';
 
-      await this.trackRunOutcome(failed);
+      this.trackRunOutcome(failed);
       const delay = this.getNextDelay(failed);
       if (!failed) await beat(delay);
       await Scraper.sleep(delay);
@@ -189,7 +180,7 @@ export class Scraper {
   }
 
   private commitEmptyResult(run: ScrapeRunEvent, commit: () => void): void {
-    this.logger.info(`[${this.scraperName}] ${LOG_MESSAGES.noNewPosts}`);
+    this.logger.debug(`[${this.scraperName}] ${LOG_MESSAGES.noNewPosts}`);
     run.outcome = 'empty';
     run.reason = 'empty';
     run.phase = 'commit';
@@ -375,10 +366,7 @@ export class Scraper {
     return Math.min(baseDelay * 2 ** exponent, cap);
   }
 
-  private async handleError(
-    error: unknown,
-    run: ScrapeRunEvent,
-  ): Promise<void> {
+  private handleError(error: unknown, run: ScrapeRunEvent): void {
     captureException(error, {
       phase: run.phase,
       reason: run.reason,
@@ -387,7 +375,7 @@ export class Scraper {
     });
     const category = errorCategory(error);
     const safeDetails = formatSafeErrorDetails(getSafeErrorDetails(error));
-    const webhookMessage = [
+    const message = [
       `❌ Error in **${this.scraperName}**`,
       `Run: ${run.runId}`,
       `Phase: ${run.phase}`,
@@ -395,26 +383,7 @@ export class Scraper {
       `Category: ${category}`,
       ...(safeDetails === '' ? [] : [`Details: ${safeDetails}`]),
     ].join('\n');
-    this.logger.error(webhookMessage);
-
-    const webhook = errorWebhook ?? this.webhook;
-
-    if (webhook === undefined || !this.shouldNotifyError(run.reason)) {
-      return;
-    }
-
-    try {
-      await webhook.send({
-        content: webhookMessage,
-        username: this.scraperConfig.name ?? this.scraperName,
-      });
-      this.alertActive = true;
-      this.lastErrorAlerts.set(run.reason, Date.now());
-    } catch {
-      this.logger.error(
-        `[${this.scraperName}] Run: ${run.runId} Failed to send error to webhook`,
-      );
-    }
+    this.logger.error(message);
   }
 
   private async isCookieValid(cookie: string | undefined): Promise<boolean> {
@@ -481,39 +450,6 @@ export class Scraper {
       this.logger.error(
         `[${this.scraperName}] Skipped ${skipped} oversized post(s)`,
       );
-    }
-  }
-
-  private async notifyRecovery(failedRuns: number): Promise<void> {
-    const webhook = errorWebhook ?? this.webhook;
-
-    if (webhook === undefined) {
-      return;
-    }
-
-    try {
-      await webhook.send({
-        content: `✅ Recovered in **${this.scraperName}** after ${failedRuns} failed run(s)`,
-        username: this.scraperConfig.name ?? this.scraperName,
-      });
-    } catch {
-      this.logger.error(
-        `[${this.scraperName}] Failed to send recovery to webhook`,
-      );
-    }
-  }
-
-  private async resetFailureState(): Promise<void> {
-    const failedRuns = this.consecutiveFailures;
-    const shouldNotify = this.alertActive;
-
-    this.consecutiveFailures = 0;
-    this.consecutiveSuccesses = 0;
-    this.alertActive = false;
-    this.lastErrorAlerts.clear();
-
-    if (shouldNotify && failedRuns > 0) {
-      await this.notifyRecovery(failedRuns);
     }
   }
 
@@ -599,16 +535,7 @@ export class Scraper {
     run.notAttempted = result.posts.length;
   }
 
-  private shouldNotifyError(reason: ScrapeRunEvent['reason']): boolean {
-    const lastAlert = this.lastErrorAlerts.get(reason);
-
-    return (
-      lastAlert === undefined ||
-      Date.now() - lastAlert >= ERROR_ALERT_COOLDOWN_MS
-    );
-  }
-
-  private async trackRunOutcome(failed: boolean): Promise<void> {
+  private trackRunOutcome(failed: boolean): void {
     if (failed) {
       this.consecutiveFailures += 1;
       this.consecutiveSuccesses = 0;
@@ -617,8 +544,11 @@ export class Scraper {
 
     this.consecutiveSuccesses += 1;
 
-    if (this.consecutiveSuccesses >= RECOVERY_SUCCESS_THRESHOLD) {
-      await this.resetFailureState();
+    if (this.consecutiveSuccesses < RECOVERY_SUCCESS_THRESHOLD) {
+      return;
     }
+
+    this.consecutiveFailures = 0;
+    this.consecutiveSuccesses = 0;
   }
 }

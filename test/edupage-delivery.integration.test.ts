@@ -15,7 +15,7 @@ type CacheModule = typeof CacheExports;
 type Fixture = {
   cache: CacheModule;
   cachePath: string;
-  errorSend: SendMock;
+  errorLog: ReturnType<typeof vi.fn<(message: string) => void>>;
   networkRequests: () => number;
   scenario: MutableScenario;
   scraper: ScraperInstance;
@@ -164,8 +164,7 @@ const createFixture = async (): Promise<Fixture> => {
     let requestCount = 0;
     const send = vi.fn<(payload: unknown) => Promise<unknown>>();
     send.mockResolvedValue(undefined);
-    const errorSend = vi.fn<(payload: unknown) => Promise<unknown>>();
-    errorSend.mockResolvedValue(undefined);
+    const errorLog = vi.fn<(message: string) => void>();
 
     const activeServer = createServer((request, response) => {
       requestCount += 1;
@@ -211,7 +210,8 @@ const createFixture = async (): Promise<Fixture> => {
     }));
     vi.doMock('../src/utils/logger.js', () => ({
       logger: {
-        error: vi.fn<(...args: unknown[]) => void>(),
+        debug: vi.fn<(...args: unknown[]) => void>(),
+        error: errorLog,
         info: vi.fn<(...args: unknown[]) => void>(),
       },
     }));
@@ -233,9 +233,6 @@ const createFixture = async (): Promise<Fixture> => {
           webhook: '',
         })[property],
     }));
-    vi.doMock('../src/utils/webhooks.js', () => ({
-      errorWebhook: { send: errorSend },
-    }));
     vi.doMock('discord.js', async (importOriginal) => {
       const actual = await importOriginal<typeof DiscordExports>();
       return {
@@ -255,7 +252,7 @@ const createFixture = async (): Promise<Fixture> => {
     return {
       cache,
       cachePath,
-      errorSend,
+      errorLog,
       networkRequests: () => requestCount,
       scenario,
       scraper: new Scraper(scraperId),
@@ -304,7 +301,6 @@ afterEach(async () => {
   vi.doUnmock('../src/utils/constants.js');
   vi.doUnmock('../src/utils/logger.js');
   vi.doUnmock('../src/configuration/config.js');
-  vi.doUnmock('../src/utils/webhooks.js');
   vi.doUnmock('discord.js');
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -333,7 +329,7 @@ test('baselines silently, retries one 225-card summary, then ignores unchanged c
   expect(current.networkRequests()).toBe(4);
   expect(current.cache.getSnapshot(scraperId, 'listing')).toBe(baselineListing);
   expect(current.cache.getSnapshot(scraperId, cardsKey)).toBe(baselineCards);
-  expect(current.errorSend).toHaveBeenCalledOnce();
+  expect(current.errorLog).toHaveBeenCalledOnce();
 
   const firstPayload = current.send.mock.calls[0]?.[0];
   const firstComponents = parseMessageComponents(firstPayload);
@@ -395,7 +391,7 @@ test('rolls back a failed SQLite commit, retries commit-only, then reports an un
   expect(current.networkRequests()).toBe(4);
   expect(current.cache.getSnapshot(scraperId, 'listing')).toBe(baselineListing);
   expect(current.cache.getSnapshot(scraperId, cardsKey)).toBe(baselineCards);
-  expect(current.errorSend).toHaveBeenCalledOnce();
+  expect(current.errorLog).toHaveBeenCalledOnce();
 
   current.cache.closeCache();
   {

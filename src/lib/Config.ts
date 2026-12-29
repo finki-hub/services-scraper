@@ -36,7 +36,6 @@ const ScrapersSchema = z
 export const RequiredConfigSchema = z.object({
   credentials: CredentialsSchema.optional(),
   errorDelay: z.number().int().nonnegative().optional(),
-  errorWebhook: EmptyOrUrlSchema.optional(),
   maxPosts: z.number().int().positive().optional(),
   scrapers: ScrapersSchema.optional(),
   sendPosts: z.boolean().optional(),

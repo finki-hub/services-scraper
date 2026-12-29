@@ -44,7 +44,6 @@ Start from [`config/config.sample.json`](./config/config.sample.json). `config/c
 
 - `credentials`: Required for services that authenticate through CAS; omit it when only public sources are enabled.
 - `webhook`: Discord delivery webhook. A scraper-level `webhook` overrides the global one; an empty value disables delivery for that scope.
-- `errorWebhook`: Global webhook for error and recovery notices. If empty, errors fall back to the scraper's normal webhook.
 - `sendPosts`: Set to `true` after configuring webhooks.
 - `maxPosts`, `successDelay`, and `errorDelay`: Optional limits and delays; defaults are in [`src/configuration/defaults.ts`](./src/configuration/defaults.ts). A scraper-level `maxPosts` or `successDelay` overrides the global one.
 - `scrapers`: A map of scraper names to `{ strategy, link, enabled, ... }`. Disabled entries are never started.
@@ -68,7 +67,7 @@ In production (`NODE_ENV=production`), logs are emitted as JSON to stdout and ro
 
 ## Failure handling
 
-Failing scrapers retry with exponential backoff from `errorDelay`, capped at 15 minutes (or at the configured `errorDelay` when it is larger). Failure state survives a single success and resets after two consecutive successful runs. Error alerts are sent on the first failure of each reason, at most once every six hours per reason, plus one recovery notification after a stable recovery.
+Failing scrapers retry with exponential backoff from `errorDelay`, capped at 15 minutes (or at the configured `errorDelay` when it is larger). Failure state survives a single success and resets after two consecutive successful runs. Every failure is logged as an error; alerts come from the log, not from the application.
 
 ## Development
 

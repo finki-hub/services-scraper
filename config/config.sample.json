@@ -4,7 +4,6 @@
     "password": "your_cas_password"
   },
   "errorDelay": 60000,
-  "errorWebhook": "",
   "maxPosts": 20,
   "sendPosts": false,
   "successDelay": 180000,
