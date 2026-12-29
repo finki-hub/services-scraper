@@ -19,7 +19,7 @@ import {
   setSnapshot,
 } from '../../utils/cache.js';
 import { ERROR_MESSAGES, USER_AGENT } from '../../utils/constants.js';
-import { fetchWithTimeout } from '../../utils/fetch.js';
+import { fetchWithTimeout, readStart } from '../../utils/fetch.js';
 import { HttpError } from '../../utils/http-error.js';
 import { logger } from '../../utils/logger.js';
 
@@ -54,6 +54,10 @@ const selectNewest = (
 };
 
 export abstract class HtmlStrategy implements ScraperStrategy {
+  // For long pages with the newest posts first: how many bytes to read. It has
+  // to cover well over `MAX_CATCH_UP_POSTS` posts, as the last one may be cut.
+  public maxPageSize: number | undefined = undefined;
+
   // When false, new posts can appear anywhere on the page, so the whole page is
   // checked and `maxPosts` only limits how many are posted per run.
   public newestFirst = true;
@@ -152,7 +156,9 @@ export abstract class HtmlStrategy implements ScraperStrategy {
     }
 
     try {
-      return await response.text();
+      return await (this.maxPageSize === undefined
+        ? response.text()
+        : readStart(response, this.maxPageSize));
     } catch (error) {
       throw new Error(ERROR_MESSAGES.fetchParseFailed, { cause: error });
     }

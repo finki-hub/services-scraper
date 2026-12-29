@@ -577,6 +577,49 @@ describe('WordPress content strategies', () => {
 });
 
 describe('DiplomasStrategy and MastersStrategy', () => {
+  it('reads only the newest diplomas of a long list', async () => {
+    vi.doMock(configModulePath, () => ({ getConfigProperty: () => {} }));
+    vi.doMock(cacheModulePath, () => cacheMocks);
+    cacheMocks.getSeenPostIds.mockReturnValue(new Set(['Тема 3']));
+
+    const cancel = vi.fn<() => void>();
+    let index = 0;
+    const body = new ReadableStream<Uint8Array>({
+      cancel,
+      pull: (controller) => {
+        controller.enqueue(
+          new TextEncoder().encode(
+            `<div class="panel"><div class="panel-heading">Тема ${index}</div><div class="panel-body">${'x'.repeat(4_000)}</div></div>`,
+          ),
+        );
+        index += 1;
+      },
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue(new Response(body)),
+    );
+
+    const { DiplomasStrategy } =
+      await import('../src/strategies/DiplomasStrategy.js');
+    const { itemsFound, posts } = await new DiplomasStrategy().getChanges({
+      cookie: undefined,
+      link: 'https://example.com',
+      maxPosts: 20,
+      scraperId: 'diplomas',
+    });
+
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(index).toBeLessThan(600);
+    expect(itemsFound).toBe(20);
+    expect(posts.map(({ id }) => id).slice(-3)).toStrictEqual([
+      'Тема 2',
+      'Тема 1',
+      'Тема 0',
+    ]);
+  });
+
   it('parses diploma row data and normalizes heading ID whitespace', async () => {
     vi.doMock(configModulePath, () => ({
       getConfigProperty: () => {},

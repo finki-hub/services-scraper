@@ -12,6 +12,9 @@ import { HtmlStrategy } from './base/HtmlStrategy.js';
 export class DiplomasStrategy extends HtmlStrategy {
   public idsSelector = 'div.panel-heading';
 
+  // The page lists every thesis (16 MB), at about 4 kB each.
+  public override maxPageSize = 2_000_000;
+
   public postsSelector = 'div.panel';
 
   public scraperService = Service.DIPLOMAS;
