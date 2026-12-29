@@ -6,6 +6,8 @@ import type { StrategyContext, StrategyResult } from '../src/lib/Scraper.js';
 
 import { HttpError } from '../src/utils/http-error.js';
 
+const globalErrorRegex =
+  /^(?:Uncaught Exception|Unhandled Promise Rejection) \([a-z_]+\)$/u;
 const stopScraperRegex = /stop scraper/u;
 const stopScraperMessage = 'stop scraper';
 
@@ -59,7 +61,6 @@ test('does not mark posts seen when webhook delivery fails', async () => {
     getConfigProperty: (property: string) => {
       const config: Record<string, unknown> = {
         errorDelay: 1,
-        errorWebhook: '',
         maxPosts: 20,
         scrapers: {
           delivery: {
@@ -79,6 +80,7 @@ test('does not mark posts seen when webhook delivery fails', async () => {
 
   vi.doMock('../src/utils/logger.js', () => ({
     logger: {
+      debug: vi.fn<(...args: unknown[]) => void>(),
       error: vi.fn<(...args: unknown[]) => void>(),
       info: vi.fn<(...args: unknown[]) => void>(),
     },
@@ -104,10 +106,6 @@ test('does not mark posts seen when webhook delivery fails', async () => {
           ],
         }),
     }),
-  }));
-
-  vi.doMock('../src/utils/webhooks.js', () => ({
-    errorWebhook: undefined,
   }));
 
   const { Scraper } = await import('../src/Scraper.js');
@@ -141,7 +139,6 @@ test('commits cache migration when a strategy suppresses all posts', async () =>
     getConfigProperty: (property: string) => {
       const config: Record<string, unknown> = {
         errorDelay: 1,
-        errorWebhook: '',
         maxPosts: 20,
         scrapers: {
           migration: {
@@ -159,6 +156,7 @@ test('commits cache migration when a strategy suppresses all posts', async () =>
   }));
   vi.doMock('../src/utils/logger.js', () => ({
     logger: {
+      debug: vi.fn<(...args: unknown[]) => void>(),
       error: vi.fn<(...args: unknown[]) => void>(),
       info: vi.fn<(...args: unknown[]) => void>(),
     },
@@ -169,7 +167,6 @@ test('commits cache migration when a strategy suppresses all posts', async () =>
         Promise.resolve({ commit, itemsFound: 20, posts: [] }),
     }),
   }));
-  vi.doMock('../src/utils/webhooks.js', () => ({ errorWebhook: undefined }));
 
   const { Scraper } = await import('../src/Scraper.js');
   vi.spyOn(Scraper, 'sleep').mockRejectedValue(new Error(stopScraperMessage));
@@ -214,9 +211,7 @@ const setupRun = async (
   const exceptions = vi.fn<(...args: unknown[]) => void>();
   const sdkOptions = vi.fn<(config: unknown) => void>();
   const log = vi.fn<(...args: unknown[]) => void>();
-  const errorSend = vi
-    .fn<(payload: unknown) => Promise<void>>()
-    .mockRejectedValue(secretError());
+  const errorLog = vi.fn<(message: string) => void>();
   const send = vi
     .fn<(payload: unknown) => Promise<void>>()
     .mockResolvedValue(undefined);
@@ -315,10 +310,7 @@ const setupRun = async (
     }),
   }));
   vi.doMock('../src/utils/logger.js', () => ({
-    logger: { error: log, info: log, warn: log },
-  }));
-  vi.doMock('../src/utils/webhooks.js', () => ({
-    errorWebhook: { send: errorSend },
+    logger: { debug: log, error: errorLog, info: log, warn: log },
   }));
   vi.doMock('../src/configuration/config.js', () => ({
     getConfigProperty: (property: string) =>
@@ -368,14 +360,14 @@ const setupRun = async (
         exceptions.mock.calls,
         errors,
         log.mock.calls,
-        errorSend.mock.calls,
+        errorLog.mock.calls,
       ]),
     ).not.toContain(sentinel);
   };
   return {
     assertSafe,
     commit,
-    errorSend,
+    errorLog,
     events,
     exceptions,
     getChanges,
@@ -470,7 +462,7 @@ test('reports a partial delivery when an oversized post is skipped', async () =>
 
   expect(fixture.send).toHaveBeenCalledTimes(3);
   expect(fixture.commit).toHaveBeenCalledOnce();
-  expect(fixture.log).toHaveBeenCalledWith(
+  expect(fixture.errorLog).toHaveBeenCalledWith(
     '[delivery] Skipped 1 oversized post(s)',
   );
   expect(fixture.terminal()[0]).toMatchObject({
@@ -547,9 +539,8 @@ test('refetches after an oversized preflight instead of retrying a wedged delive
   fixture.assertSafe();
 });
 
-test('backs off repeated failures and throttles repeated error alerts', async () => {
+test('backs off repeated failures and logs each of them', async () => {
   const fixture = await setupRun({ stage: 'fetch' });
-  fixture.errorSend.mockResolvedValue(undefined);
   const delays: number[] = [];
 
   fixture.sleep.mockImplementation((ms: number) => {
@@ -563,12 +554,12 @@ test('backs off repeated failures and throttles repeated error alerts', async ()
   await fixture.run();
 
   expect(delays).toStrictEqual([456, 912, 1_824]);
-  expect(fixture.errorSend).toHaveBeenCalledOnce();
+  expect(fixture.errorLog).toHaveBeenCalledTimes(3);
 
   fixture.assertSafe();
 });
 
-test('includes safe upstream status in error alerts', async () => {
+test('includes safe upstream status in error logs', async () => {
   const fixture = await setupRun({ stage: 'fetch' });
   fixture.getChanges.mockRejectedValueOnce(
     new HttpError(503, 'upstream unavailable'),
@@ -576,16 +567,13 @@ test('includes safe upstream status in error alerts', async () => {
 
   await fixture.run();
 
-  const [payload] = fixture.errorSend.mock.calls[0] as [{ content: string }];
-
-  expect(payload.content).toContain('Details: status=503');
+  expect(fixture.errorLog.mock.calls[0]?.[0]).toContain('Details: status=503');
 
   fixture.assertSafe();
 });
 
-test('alerts once per failure reason and allows a different reason', async () => {
+test('logs the reason of each failure', async () => {
   const fixture = await setupRun({ count: 2, stage: 'fetch' });
-  fixture.errorSend.mockResolvedValue(undefined);
   let attempts = 0;
 
   fixture.getChanges.mockImplementation(() => {
@@ -609,11 +597,9 @@ test('alerts once per failure reason and allows a different reason', async () =>
   await fixture.run();
 
   expect(delays).toStrictEqual([456, 912]);
-  expect(fixture.errorSend).toHaveBeenCalledTimes(2);
+  expect(fixture.errorLog).toHaveBeenCalledTimes(2);
 
-  const messages = fixture.errorSend.mock.calls.map(
-    ([payload]) => (payload as { content: string }).content,
-  );
+  const messages = fixture.errorLog.mock.calls.map(([message]) => message);
 
   expect(messages[0]).toContain('Reason: fetch_error');
   expect(messages[1]).toContain('Reason: delivery_error');
@@ -623,7 +609,6 @@ test('alerts once per failure reason and allows a different reason', async () =>
 
 test('caps error backoff at fifteen minutes', async () => {
   const fixture = await setupRun({ errorDelay: 400_000, stage: 'fetch' });
-  fixture.errorSend.mockResolvedValue(undefined);
   const delays: number[] = [];
 
   fixture.sleep.mockImplementation((ms: number) => {
@@ -641,45 +626,32 @@ test('caps error backoff at fifteen minutes', async () => {
   fixture.assertSafe();
 });
 
-test('resets backoff and notifies once after recovery', async () => {
+test('resets backoff after recovery', async () => {
   const fixture = await setupRun({ count: 0, stage: 'fetch' });
-  fixture.errorSend.mockResolvedValue(undefined);
   let attempts = 0;
 
+  // One failure, two successes that reset the backoff, then another failure.
   fixture.getChanges.mockImplementation(() => {
     attempts += 1;
 
-    return attempts === 1
+    return attempts === 1 || attempts === 4
       ? Promise.reject(secretError())
       : Promise.resolve({ commit: fixture.commit, posts: [] });
   });
   const delays: number[] = [];
-  let alertCallsAfterFirstSuccess: number | undefined;
 
   fixture.sleep.mockImplementation((ms: number) => {
     delays.push(ms);
 
-    if (delays.length === 2) {
-      alertCallsAfterFirstSuccess = fixture.errorSend.mock.calls.length;
-    }
-
-    return delays.length >= 3
+    return delays.length >= 4
       ? Promise.reject(new Error(stopScraperMessage))
       : Promise.resolve();
   });
 
   await fixture.run();
 
-  expect(delays).toStrictEqual([456, 123, 123]);
-  expect(alertCallsAfterFirstSuccess).toBe(1);
-  expect(fixture.errorSend).toHaveBeenCalledTimes(2);
-
-  const messages = fixture.errorSend.mock.calls.map(
-    ([payload]) => (payload as { content: string }).content,
-  );
-
-  expect(messages[0]).toContain('❌ Error in **delivery**');
-  expect(messages[1]).toContain('✅ Recovered in **delivery**');
+  expect(delays).toStrictEqual([456, 123, 123, 456]);
+  expect(fixture.errorLog).toHaveBeenCalledTimes(2);
 
   fixture.assertSafe();
 });
@@ -994,7 +966,7 @@ test.each([
       }),
     ]);
     expect(fixture.exceptions).toHaveBeenCalledOnce();
-    expect(fixture.errorSend).toHaveBeenCalledOnce();
+    expect(fixture.errorLog).toHaveBeenCalledOnce();
     expect(fixture.sleep).toHaveBeenCalledWith(456);
 
     const deliveredNotification: unknown = expect.objectContaining({
@@ -1022,10 +994,8 @@ test('reports a failed login and logs in again', async () => {
     reason: 'login_failed',
     status: 'error',
   });
-  expect(fixture.errorSend).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({
-      content: expect.stringContaining('Reason: login_failed') as unknown,
-    }),
+  expect(fixture.errorLog).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining('Reason: login_failed'),
   );
   expect(fixture.getCookie).toHaveBeenCalledTimes(2);
 
@@ -1144,7 +1114,7 @@ test('does not claim delivery or commit while acknowledgement is pending', async
 });
 
 test.each(['unhandledRejection', 'uncaughtException'] as const)(
-  'global %s forwards only safe diagnostics even when notification and flush fail',
+  'global %s forwards only safe diagnostics even when the flush fails',
   async (eventName) => {
     const fixture = await setupRun();
     const closeCache = vi.fn<() => void>();
@@ -1176,7 +1146,7 @@ test.each(['unhandledRejection', 'uncaughtException'] as const)(
       eventName === 'uncaughtException' ? 1 : 0,
     );
     expect(fixture.exceptions).toHaveBeenCalledOnce();
-    expect(fixture.errorSend).toHaveBeenCalledOnce();
+    expect(fixture.errorLog.mock.calls[0]?.[0]).toMatch(globalErrorRegex);
 
     fixture.assertSafe();
   },

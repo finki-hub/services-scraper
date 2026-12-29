@@ -1,7 +1,7 @@
 import { captureException, shutdownAnalytics } from './analytics.js';
 import { closeCache } from './cache.js';
 import { logger } from './logger.js';
-import { errorWebhook } from './webhooks.js';
+import { errorCategory } from './safe-error.js';
 
 export const registerGlobalErrorHandlers = () => {
   const handleShutdown = async (signal: string) => {
@@ -23,22 +23,12 @@ export const registerGlobalErrorHandlers = () => {
     void handleShutdown('SIGINT');
   });
 
-  process.on('unhandledRejection', async (reason) => {
+  process.on('unhandledRejection', (reason) => {
     captureException(reason, {
       phase: 'unhandled_rejection',
       reason: 'unexpected_error',
     });
-    logger.error('Unhandled Promise Rejection');
-
-    const msg =
-      `❌ **Unhandled Promise Rejection (global)**\n` +
-      `⚠️ **The application will continue running**, but this indicates a bug that should be fixed.`;
-
-    try {
-      await errorWebhook?.send({ content: msg });
-    } catch {
-      logger.error('Failed to send rejection to webhook');
-    }
+    logger.error(`Unhandled Promise Rejection (${errorCategory(reason)})`);
   });
 
   process.on('uncaughtException', async (err) => {
@@ -46,17 +36,7 @@ export const registerGlobalErrorHandlers = () => {
       phase: 'uncaught_exception',
       reason: 'unexpected_error',
     });
-    logger.error('Uncaught Exception');
-
-    const msg =
-      `🚨 **Uncaught Exception (global)**\n` +
-      `🛑 **THE APPLICATION WILL NOW EXIT**. This is a critical error that requires immediate attention.`;
-
-    try {
-      await errorWebhook?.send({ content: msg });
-    } catch {
-      logger.error('Failed to send exception to webhook');
-    }
+    logger.error(`Uncaught Exception (${errorCategory(err)})`);
 
     closeCache();
 
