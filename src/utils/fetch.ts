@@ -64,3 +64,30 @@ export const readBody = async (
 
   return new Uint8Array(Buffer.concat(chunks));
 };
+
+/**
+ * Read the start of a text response, and cancel the rest of the download.
+ *
+ * @param response - The response to read.
+ * @param maxSize - The size in bytes after which to stop.
+ * @returns The text up to the end of the chunk that reaches the size.
+ */
+export const readStart = async (
+  response: Response,
+  maxSize: number,
+): Promise<string> => {
+  const decoder = new TextDecoder();
+  let size = 0;
+  let text = '';
+
+  const body = response.body ?? [];
+
+  for await (const chunk of body) {
+    size += chunk.byteLength;
+    text += decoder.decode(chunk, { stream: true });
+
+    if (size >= maxSize) return text;
+  }
+
+  return text + decoder.decode();
+};
