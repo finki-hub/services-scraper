@@ -106,7 +106,7 @@ export type ContentLinks = {
 
 export type PostDetail = {
   // Compared to find edits, so it must not depend on how it is shown.
-  facts: string;
+  facts?: string;
   // Shown instead of the deadline in the text.
   isDeadline?: boolean;
   // Edits of what is over are not announced.

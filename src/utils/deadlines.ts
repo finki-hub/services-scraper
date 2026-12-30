@@ -35,7 +35,7 @@ const SENTENCE_REGEX =
   /(?<=[!?]|(?:\p{Letter}|(?<!\d)20\d{2})\.)\s+(?=\p{Uppercase_Letter})/u;
 // A deadline by itself, unlike the "рок" that is a period for enrolment.
 const DEADLINE_REGEX =
-  /(?<!\p{Letter})(?:кра(?:ен|јниот) рок|рок(?:от)?(?=:| за (?:аплик|аплиц|достав|испра|поднес|пријав)))(?!\p{Letter})/giu;
+  /(?<!\p{Letter})(?:кра(?:ен|јниот) рок|рок(?:от)?(?=:| за (?:апли|достав|испра|поднес|пополн|пријав)))(?!\p{Letter})/giu;
 const ENGLISH_DEADLINE_REGEX = /\bdeadline(?=:)/giu;
 const LAST_DAY_REGEX = /(?<!\p{Letter})(?:најдоцна до|заклучно со)(?= )/giu;
 // The start of a period for doing something, up to its last day.

@@ -36,6 +36,7 @@ const OTHER_JOB = {
 };
 
 type Site = {
+  company?: string;
   // On the page that lists the jobs, unless the job is not there yet.
   deadline?: string | undefined;
   isListed?: boolean;
@@ -48,6 +49,7 @@ type Site = {
 const getPage = (
   url: string,
   {
+    company = '',
     deadline = '25.12.2026',
     isListed = true,
     listPage = 1,
@@ -74,7 +76,9 @@ const getPage = (
   const meta = `<span>Објавено: <strong>14.12.2026</strong></span>${end}`;
 
   if (url === LINK) {
-    return new Response(`<div class="job-single__meta">${meta}</div>`);
+    return new Response(
+      `<span class="job-single__company-name">${company}</span><div class="job-single__meta">${meta}</div>`,
+    );
   }
 
   if (!isListed) return new Response('', { status });
@@ -82,7 +86,7 @@ const getPage = (
   const link = url.endsWith(`?pg=${listPage}`) ? LINK : OTHER_JOB.link;
 
   return new Response(
-    `<article class="job-card"><h2 class="job-card__title"><a href="${link}">Пракса</a></h2><div class="job-card__meta">${meta}</div></article>`,
+    `<article class="job-card"><span class="job-card__company">${company}</span><h2 class="job-card__title"><a href="${link}">Пракса</a></h2><div class="job-card__meta">${meta}</div></article>`,
     { status },
   );
 };
@@ -132,6 +136,31 @@ describe('job deadlines', () => {
     await expect(run(new JobsStrategy(), site)).resolves.toStrictEqual([
       expect.stringContaining(DEADLINE),
     ]);
+  });
+
+  it.each<[string, Site]>([
+    ['with a deadline', {}],
+    ['without a deadline', { deadline: '' }],
+    ['that is not listed yet', { isListed: false }],
+  ])('shows the company of a job %s', async (_, site) => {
+    await expect(
+      run(new JobsStrategy(), { ...site, company: 'Компанија' }),
+    ).resolves.toStrictEqual([expect.stringContaining('🏢 Компанија')]);
+  });
+
+  it('leaves out a company that is in the title', async () => {
+    const [message] = await run(new JobsStrategy(), { company: 'ПРАКСА' });
+
+    expect(message).not.toContain('🏢');
+  });
+
+  it('says nothing when only the company changes', async () => {
+    const strategy = new JobsStrategy();
+    await run(strategy, {});
+
+    await expect(
+      run(strategy, { company: 'Компанија' }, SETTLED),
+    ).resolves.toStrictEqual([]);
   });
 
   it('shows one deadline when the text has it too', async () => {

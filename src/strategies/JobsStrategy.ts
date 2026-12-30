@@ -3,6 +3,7 @@ import * as cheerio from 'cheerio';
 import type { WordPressItem } from './base/WordPressResponse.js';
 
 import { toLocalDate } from '../utils/calendar.js';
+import { escapeDiscordText, truncateString } from '../utils/components.js';
 import { ERROR_MESSAGES } from '../utils/constants.js';
 import { formatDeadline } from '../utils/deadlines.js';
 import { fetchWithTimeout } from '../utils/fetch.js';
@@ -19,6 +20,12 @@ const JOBS_URL =
 const DEADLINE_REGEX = /Рок:\s*(?<date>\d{2}\.\d{2}\.\d{4})/u;
 // The page that lists the jobs can be older than the newest job.
 const RECENT_SECONDS = 24 * 60 * 60;
+const MAX_COMPANY_LENGTH = 100;
+
+type JobInfo = { company: string; meta: string };
+
+const normalize = (text: string): string =>
+  text.replaceAll(/\s+/gu, ' ').trim();
 
 const fetchPage = async (url: string): Promise<cheerio.CheerioAPI> => {
   const response = await fetchWithTimeout(url);
@@ -36,7 +43,7 @@ const fetchPage = async (url: string): Promise<cheerio.CheerioAPI> => {
 const findListed = (
   $: cheerio.CheerioAPI,
   items: readonly WordPressItem[],
-): Map<number, string> =>
+): Map<number, JobInfo> =>
   new Map(
     $('.job-card')
       .toArray()
@@ -48,30 +55,45 @@ const findListed = (
 
         return item === undefined
           ? []
-          : [[item.id, $card.find('.job-card__meta').text()] as const];
+          : [
+              [
+                item.id,
+                {
+                  company: normalize($card.find('.job-card__company').text()),
+                  meta: $card.find('.job-card__meta').text(),
+                },
+              ] as const,
+            ];
       }),
   );
 
 const createDetail = (
-  text: string,
+  { company, meta }: JobInfo,
   item: WordPressItem,
 ): PostDetail | undefined => {
-  const date = DEADLINE_REGEX.exec(text)?.groups?.['date'];
+  const title = normalize(cheerio.load(item.title.rendered).text());
+  const companyLine =
+    company === '' || title.toLowerCase().includes(company.toLowerCase())
+      ? undefined
+      : `🏢 ${escapeDiscordText(truncateString(company, MAX_COMPANY_LENGTH))}`;
+  const date = DEADLINE_REGEX.exec(meta)?.groups?.['date'];
+  const deadline =
+    date &&
+    formatDeadline([`Краен рок: ${date}`], toLocalDate(item.date_gmt * 1_000));
 
-  if (date === undefined) return undefined;
-
-  const line = formatDeadline(
-    [`Краен рок: ${date}`],
-    toLocalDate(item.date_gmt * 1_000),
-  );
-
-  if (line === undefined) return undefined;
+  if (!date || !deadline) {
+    return companyLine === undefined
+      ? undefined
+      : { isOver: false, line: companyLine };
+  }
 
   return {
     facts: date,
     isDeadline: true,
     isOver: date.split('.').toReversed().join('-') < toLocalDate(Date.now()),
-    line,
+    line: [companyLine, deadline]
+      .filter((line) => line !== undefined)
+      .join('\n'),
   };
 };
 
@@ -84,11 +106,11 @@ export class JobsStrategy extends WordPressStrategy {
 
   public override reportsEdits = true;
 
-  // The deadline of a job is only on the site's pages.
+  // The company and deadline of a job are only on the site's pages.
   protected override async fetchDetails(
     items: readonly WordPressItem[],
   ): Promise<ReadonlyMap<number, PostDetail>> {
-    const texts = new Map<number, string>();
+    const jobs = new Map<number, JobInfo>();
 
     try {
       let isDone = false;
@@ -99,32 +121,36 @@ export class JobsStrategy extends WordPressStrategy {
         const $ = await fetchPage(`${JOBS_URL}?pg=${page}`);
         const found = findListed($, items);
 
-        const isRepeated = found.keys().every((id) => texts.has(id));
+        const isRepeated = found.keys().every((id) => jobs.has(id));
 
-        for (const [id, text] of found) texts.set(id, text);
+        for (const [id, job] of found) jobs.set(id, job);
 
-        isDone = isRepeated || texts.size >= items.length;
+        isDone = isRepeated || jobs.size >= items.length;
         page += 1;
       }
 
       const recent = Date.now() / 1_000 - RECENT_SECONDS;
 
       const unlisted = items.filter(
-        ({ date_gmt: published, id }) => published > recent && !texts.has(id),
+        ({ date_gmt: published, id }) => published > recent && !jobs.has(id),
       );
 
       for (const item of unlisted) {
         const $job = await fetchPage(item.link);
-        texts.set(item.id, $job('.job-single__meta').text());
+        jobs.set(item.id, {
+          company: normalize($job('.job-single__company-name').first().text()),
+          meta: $job('.job-single__meta').text(),
+        });
       }
     } catch (error) {
       // A job is still worth announcing without them.
-      logger.warn(`Failed to fetch the job deadlines: ${errorCategory(error)}`);
+      logger.warn(`Failed to fetch the job details: ${errorCategory(error)}`);
     }
 
     return new Map(
       items.flatMap((item) => {
-        const detail = createDetail(texts.get(item.id) ?? '', item);
+        const job = jobs.get(item.id);
+        const detail = job && createDetail(job, item);
 
         return detail === undefined ? [] : [[item.id, detail] as const];
       }),
