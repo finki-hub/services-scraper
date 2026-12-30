@@ -147,7 +147,13 @@ export class Scraper {
 
       this.trackRunOutcome(failed);
       const delay = this.getNextDelay(failed);
-      if (!failed) await beat(delay);
+      if (!failed) {
+        // Grafana reads this line to notice a scraper that has stopped.
+        this.logger.info(
+          `[${this.scraperName}] ${LOG_MESSAGES.finished}: ${run.outcome}, ${run.ms} ms`,
+        );
+        await beat(delay);
+      }
       await Scraper.sleep(delay);
     }
   }

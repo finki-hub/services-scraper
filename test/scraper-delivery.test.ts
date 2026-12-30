@@ -428,6 +428,23 @@ test('missing webhook fails explicitly without delivery or checkpoint', async ()
   fixture.assertSafe();
 });
 
+test('logs a finished run, but not a failed one', async () => {
+  const finished = expect.stringMatching(
+    /^\[delivery\] Finished: delivered, \d+ ms$/u,
+  );
+  const successful = await setupRun({});
+  await successful.run();
+
+  expect(successful.log).toHaveBeenCalledWith(finished);
+
+  const failed = await setupRun({ webhook: false });
+  await failed.run();
+
+  expect(failed.log).not.toHaveBeenCalledWith(
+    expect.stringContaining('Finished'),
+  );
+});
+
 test('oversized post is rejected during preflight before any webhook send', async () => {
   const fixture = await setupRun({ oversized: true });
   await fixture.run();
