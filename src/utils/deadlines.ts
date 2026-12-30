@@ -31,11 +31,24 @@ const ENGLISH_MONTHS = [
   'december',
 ];
 
+const WEEKDAYS = new Set([
+  'вторник',
+  'недела',
+  'петок',
+  'понеделник',
+  'сабота',
+  'среда',
+  'четврток',
+]);
+// The words next to a date, where its weekday can be.
+const WORD_BEFORE_REGEX = /(?<word>\p{Letter}{1,20})[ ,(]{1,3}$/u;
+const WORD_AFTER_REGEX = /^(?: година)?[ ,(]{1,3}(?<word>\p{Letter}+)/u;
+
 const SENTENCE_REGEX =
   /(?<=[!?]|(?:\p{Letter}|(?<!\d)20\d{2})\.)\s+(?=\p{Uppercase_Letter})/u;
 // A deadline by itself, unlike the "рок" that is a period for enrolment.
 const DEADLINE_REGEX =
-  /(?<!\p{Letter})(?:кра(?:ен|јниот) рок|рок(?:от)?(?=:| за (?:аплик|аплиц|достав|испра|поднес|пријав)))(?!\p{Letter})/giu;
+  /(?<!\p{Letter})(?:кра(?:ен|јниот) рок|рок(?:от)?(?=:| за (?:апли|достав|испра|поднес|пополн|пријав)))(?!\p{Letter})/giu;
 const ENGLISH_DEADLINE_REGEX = /\bdeadline(?=:)/giu;
 const LAST_DAY_REGEX = /(?<!\p{Letter})(?:најдоцна до|заклучно со)(?= )/giu;
 // The start of a period for doing something, up to its last day.
@@ -66,7 +79,17 @@ const START_REGEX = /(?<!\p{Letter})од \d$/iu;
 const END_REGEX =
   /^(?:(?! а )[^\d,;]){0,30}?(?:(?<!\p{Letter})до|[-–]) ?(?=\d)/iu;
 
-type Deadline = { date: string; time: string | undefined };
+type Deadline = {
+  date: string;
+  time: string | undefined;
+  // The weekday that the text gives for the date.
+  weekday: string | undefined;
+};
+
+const findWeekday = (before: string, after: string): string | undefined =>
+  [WORD_BEFORE_REGEX.exec(before), WORD_AFTER_REGEX.exec(after)]
+    .map((match) => match?.groups?.['word']?.toLowerCase() ?? '')
+    .find((word) => WEEKDAYS.has(word));
 
 const parseDeadline = (text: string): Deadline | undefined => {
   const match = DATE_REGEX.exec(text) ?? ENGLISH_DATE_REGEX.exec(text);
@@ -91,6 +114,7 @@ const parseDeadline = (text: string): Deadline | undefined => {
   return {
     date: `${year}-${String(monthNumber).padStart(2, '0')}-${day.padStart(2, '0')}`,
     time: time && `${time['hour']?.padStart(2, '0')}:${time['minute']}`,
+    weekday: findWeekday(match[0].slice(0, match[0].indexOf(day)), rest),
   };
 };
 
@@ -157,6 +181,13 @@ const findDeadline = (
 
   // The date or time does not exist.
   if (countdown === undefined) return undefined;
+
+  const weekdays = deadlines.flatMap((item) => item.weekday ?? []);
+
+  // The date or its weekday is wrong.
+  if (weekdays.some((weekday) => !formatDay(date).startsWith(weekday))) {
+    return undefined;
+  }
 
   const day = [formatDay(date), time].filter((part) => part !== undefined);
 

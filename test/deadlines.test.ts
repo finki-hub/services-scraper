@@ -39,6 +39,10 @@ describe('formatDeadline', () => {
     ],
     ['Пријавувањето на испити ќе се одвива до 18.12.2026', FRIDAY],
     [
+      'Рокот за пополнување на анкетата е заклучно до 18.12.2026 година.',
+      FRIDAY,
+    ],
+    [
       'Рокот за аплицирање е од 1 декември 2026 година до 18 декември 2026 година.',
       FRIDAY,
     ],
@@ -52,6 +56,13 @@ describe('formatDeadline', () => {
     ],
   ])('finds the deadline in "%s"', (line, expected) => {
     expect(format('Почитувани,', line)).toBe(expected);
+  });
+
+  it.each([
+    'Рокот за пополнување на формата е до среда (18.12.2026) до 23:59.',
+    'Краен рок за пријавување: 18.12.2026 година (среда).',
+  ])('ignores a date with another weekday in "%s"', (line) => {
+    expect(format(line)).toBeUndefined();
   });
 
   it.each([
