@@ -24,6 +24,7 @@ const COOKIE_REGEX = /^[^;]+/u;
 const SpreadsheetSchema = z.object({
   exams: z.array(ExamSchema).optional(),
   fingerprint: z.string(),
+  unplaced: z.array(z.string()).optional(),
 });
 const SnapshotSchema = z.record(z.string(), SpreadsheetSchema);
 
@@ -106,6 +107,21 @@ const isNewlyReadable = (
   { textFingerprint }: CurrentSpreadsheet,
 ): boolean => known.fingerprint === textFingerprint;
 
+// Spreadsheets saved before this text was recorded get it while unchanged.
+const addUnplaced = (
+  known: Spreadsheet,
+  { fingerprint, unplaced }: CurrentSpreadsheet,
+): Spreadsheet =>
+  known.unplaced === undefined && known.fingerprint === fingerprint
+    ? { ...known, unplaced }
+    : known;
+
+// Text that was already next to the table is a label, not a moved exam.
+const getNewlyUnplaced = (
+  known: Spreadsheet,
+  { unplaced }: CurrentSpreadsheet,
+): string[] => unplaced.filter((text) => !known.unplaced?.includes(text));
+
 const createPost = (
   title: string,
   link: string,
@@ -117,7 +133,7 @@ const createPost = (
     link,
     known.exams === undefined || current.exams === undefined
       ? undefined
-      : diffExams(known.exams, current.exams, current.unplaced),
+      : diffExams(known.exams, current.exams, getNewlyUnplaced(known, current)),
   ),
   id: `exams:${link}:${current.fingerprint}`,
 });
@@ -161,7 +177,7 @@ export class ExamsStrategy implements ScraperStrategy {
       }
 
       if (!this.isStableChange(link, known, current)) {
-        next.set(link, known);
+        next.set(link, addUnplaced(known, current));
         continue;
       }
 
