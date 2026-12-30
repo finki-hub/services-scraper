@@ -20,14 +20,15 @@ const createApiItem = (
   // eslint-disable-next-line camelcase -- WordPress REST API fixture field
   date_gmt: dateGmt,
   id,
-  link: `https://finki.ukim.mk/jobs-and-internships/${slug}/`,
+  link: `https://finki.ukim.mk/announcement/${slug}/`,
   title: { rendered: `Item ${id}` },
 });
 
-const getJobChanges = async (maxPosts: number) => {
-  const { JobsStrategy } = await import('../src/strategies/JobsStrategy.js');
+const getChanges = async (maxPosts: number) => {
+  const { AnnouncementsStrategy } =
+    await import('../src/strategies/AnnouncementsStrategy.js');
 
-  return new JobsStrategy().getChanges({
+  return new AnnouncementsStrategy().getChanges({
     cookie: undefined,
     link: 'ignored',
     maxPosts,
@@ -57,11 +58,11 @@ describe('WordPress strategy regressions', () => {
       ]),
     );
 
-    const result = await getJobChanges(20);
+    const result = await getChanges(20);
 
     expect(result.posts.map(({ id }) => id)).toStrictEqual([
-      'wordpress:jobs-and-internships:43',
-      'wordpress:jobs-and-internships:44',
+      'wordpress:announcement:43',
+      'wordpress:announcement:44',
     ]);
   });
 
@@ -76,7 +77,7 @@ describe('WordPress strategy regressions', () => {
       ]),
     );
 
-    const { posts } = await getJobChanges(20);
+    const { posts } = await getChanges(20);
 
     expect(JSON.stringify(posts[0]?.component)).toContain(
       String.raw`/job/)\n⏰ Рок: среда, 16.12.2026 (<t:1797461940:R>)`,
@@ -90,10 +91,10 @@ describe('WordPress strategy regressions', () => {
       Response.json([createApiItem(43, 'newer', '1970-01-01T00:01:50Z')]),
     );
 
-    const result = await getJobChanges(20);
+    const result = await getChanges(20);
 
     expect(result.posts.map(({ id }) => id)).toStrictEqual([
-      'wordpress:jobs-and-internships:43',
+      'wordpress:announcement:43',
     ]);
   });
 
@@ -108,7 +109,7 @@ describe('WordPress strategy regressions', () => {
       ]),
     );
 
-    const result = await getJobChanges(20);
+    const result = await getChanges(20);
 
     expect(result.posts).toStrictEqual([]);
   });
@@ -128,7 +129,7 @@ describe('WordPress strategy regressions', () => {
         ]),
       );
 
-    const result = await getJobChanges(2);
+    const result = await getChanges(2);
 
     expect(result.posts).toHaveLength(101);
   });
@@ -148,7 +149,7 @@ describe('WordPress strategy regressions', () => {
         ),
       );
 
-    const result = await getJobChanges(2);
+    const result = await getChanges(2);
 
     expect(result.itemsFound).toBe(100);
     expect(fetchMock).toHaveBeenCalledOnce();
@@ -159,7 +160,7 @@ describe('WordPress strategy regressions', () => {
     cacheMocks.getSeenPostIds.mockReturnValue(new Set(['legacy-id']));
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json([]));
 
-    const result = await getJobChanges(20);
+    const result = await getChanges(20);
     result.commit();
 
     expect(result.posts).toStrictEqual([]);
@@ -181,7 +182,7 @@ describe('WordPress strategy regressions', () => {
       .mockResolvedValueOnce(Response.json([createApiItem(101, 'item-101')]))
       .mockResolvedValueOnce(Response.json([createApiItem(100, 'item-100')]));
 
-    const result = await getJobChanges(101);
+    const result = await getChanges(101);
     const ids = result.posts.map(({ id }) => id);
 
     expect(ids).toHaveLength(101);
@@ -204,7 +205,7 @@ describe('WordPress strategy regressions', () => {
         }),
       );
 
-    await expect(getJobChanges(101)).rejects.toThrow(
+    await expect(getChanges(101)).rejects.toThrow(
       'WordPress collection changed during pagination',
     );
   });
@@ -219,7 +220,7 @@ describe('WordPress strategy regressions', () => {
       .mockResolvedValueOnce(Response.json(page))
       .mockRejectedValue(new Error('too many requests'));
 
-    await expect(getJobChanges(101)).rejects.toThrow(
+    await expect(getChanges(101)).rejects.toThrow(
       'WordPress repeated a pagination page',
     );
   });

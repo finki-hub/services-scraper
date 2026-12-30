@@ -15,7 +15,7 @@ const compare = (
   getContentChange(
     { html: previous, title: titles[0] },
     { html: current, title: titles[1] },
-    LINK,
+    { base: LINK, factsLabel: 'Изменет датум или место' },
   );
 
 const getSections = (...parameters: Parameters<typeof compare>) =>
