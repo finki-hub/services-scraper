@@ -23,7 +23,7 @@ import {
 import { ERROR_MESSAGES } from '../utils/constants.js';
 import { formatDeadline } from '../utils/deadlines.js';
 import { fetchWithTimeout } from '../utils/fetch.js';
-import { readPlainContent } from '../utils/html-content.js';
+import { parseUrl, readPlainContent } from '../utils/html-content.js';
 import { HttpError } from '../utils/http-error.js';
 
 const BASELINE_SNAPSHOT_KEY = 'calls-baseline';
@@ -47,11 +47,15 @@ const TOPIC_REGEXES = [
 ];
 // Other notices are results, statements and news about the same topics.
 const NOTICE_REGEX =
-  /^(?:во тек е|до \d|дополнител|конкурс|нов повик|од (?:\d|утре)|повторен|пријавување|продолж|рокот|јавен повик)/iu;
-const EXCLUDED_REGEX = /^исправка|^прифатени|^резултати|странски државјани/iu;
+  /^(?:во тек е (?:аплиц|пријав)|до \d|дополнител|конкурс|нов повик|од (?:\d|утре)|повторен|пријавување|продолжен|продолжување|рокот|јавен повик)/iu;
+const EXCLUDED_REGEX =
+  /исправка|бодовн|во странство|примени студенти|прифатени|ранг.?лист|резултати|странски(?:те)? (?:државјани|студенти)/iu;
 // The calls mention many dates, and only these are for applying.
 const PORTAL_REGEX =
-  /e-uslugi\.mon\.gov\.mk\/? (?:од [\d.]+ )?до (?<end>\d{1,2}\.\d{1,2}\.\d{4})/u;
+  /e-uslugi\.mon\.gov\.mk\/? (?:од [\d.]+ )?до (?=\d{1,2}\.\d{1,2}\.\d{4})/gu;
+// Other things can also have a date on the portal.
+const APPLICATION_REGEX = /аплиц|документациј|пријав(?:а|ув)/iu;
+const OBJECTION_REGEX = /жалб|приговор/iu;
 const PERIOD_REGEX = /^рокот за пријавување/iu;
 const SENTENCE_REGEX = /(?<=\.)\s+(?=\p{Uppercase_Letter})/u;
 
@@ -81,10 +85,11 @@ const parseCalls = ($: cheerio.CheerioAPI, link: string): Call[] =>
       // The date is next to the title, above it.
       const groups = DATE_REGEX.exec($link.parent().siblings().text())?.groups;
 
-      if (title === '' || groups === undefined) return [];
+      const url = parseUrl($link.attr('href') ?? '', link)?.href;
+
+      if (title === '' || groups === undefined || url === undefined) return [];
 
       const date = `${groups['year']}-${groups['month']}-${groups['day']}`;
-      const url = new URL($link.attr('href') ?? '', link).href;
 
       // Titles without a year are used again for later calls.
       const call: Call = {
@@ -152,18 +157,32 @@ const findForStudents = (calls: Call[], notices: Call[]): Call[] => {
 
 // Shows the deadline, or how the call explains it when there are several.
 const formatPeriod = (lines: string[], date: string): string | undefined => {
-  const end = PORTAL_REGEX.exec(lines.join('\n'))?.groups?.['end'];
-
-  if (end !== undefined) return formatDeadline([`Рок: ${end}`], date);
-
   const sentences = lines
     .flatMap((line) => line.split(SENTENCE_REGEX))
-    .filter((sentence) => PERIOD_REGEX.test(sentence));
+    .filter((sentence) => !OBJECTION_REGEX.test(sentence));
+  const ends = sentences
+    .filter((sentence) => APPLICATION_REGEX.test(sentence))
+    .flatMap((sentence) =>
+      sentence
+        .matchAll(PORTAL_REGEX)
+        // With the time, which can follow the date.
+        .map(
+          ({ 0: { length }, index }) =>
+            `Краен рок: ${sentence.slice(index + length)}`,
+        )
+        .toArray(),
+    );
+  const periods = sentences.filter((sentence) => PERIOD_REGEX.test(sentence));
 
-  return sentences.length === 0
-    ? formatDeadline(lines, date)
-    : (formatDeadline(sentences, date) ??
-        escapeDiscordText(truncateString(sentences.join('\n'))));
+  if (ends.length === 0 && periods.length === 0) {
+    return formatDeadline(sentences, date);
+  }
+
+  const deadline = formatDeadline([...ends, ...periods], date);
+
+  return deadline === undefined && periods.length > 0
+    ? escapeDiscordText(truncateString(periods.join('\n')))
+    : deadline;
 };
 
 const createPost = async (
@@ -215,7 +234,15 @@ export class MonStrategy implements ScraperStrategy {
     const newCalls = isBaseline
       ? []
       : findForStudents(calls, notices)
-          .filter((call) => !isSeen(call, seenIds))
+          .filter(
+            (call, index, all) =>
+              !isSeen(call, seenIds) &&
+              // The ministry sometimes uploads the same call twice.
+              !isSeen(
+                call,
+                new Set(all.slice(0, index).flatMap(({ ids }) => ids)),
+              ),
+          )
           // The newest is first in each list.
           .toReversed()
           .toSorted((a, b) => collator.compare(a.date, b.date));

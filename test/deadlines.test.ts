@@ -66,6 +66,18 @@ describe('formatDeadline', () => {
       'Најдоцна до 16.12.2026 може да се достави приговор.',
     ],
     ['only a first day', 'Рокот за аплицирање почнува од 18.12.2026.'],
+    [
+      'a first day before another sentence',
+      'Рокот за аплицирање почнува од 15.12.2026. Уплата до 18.12.2026.',
+    ],
+    [
+      'a first day with a written month before another sentence',
+      'Рокот за аплицирање почнува од 1 декември 2026. Уплата до 18.12.2026.',
+    ],
+    [
+      'a first day before a last day for something else',
+      'Рокот за аплицирање почнува од 15.12.2026, а уплатата е до 18.12.2026.',
+    ],
     ['a deadline that has passed', 'Рок за пријавување: 13.12.2026.'],
     [
       'a period of something to apply for',

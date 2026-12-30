@@ -31,7 +31,8 @@ const ENGLISH_MONTHS = [
   'december',
 ];
 
-const SENTENCE_REGEX = /(?<=[!?]|\p{Letter}\.)\s+(?=\p{Uppercase_Letter})/u;
+const SENTENCE_REGEX =
+  /(?<=[!?]|(?:\p{Letter}|(?<!\d)20\d{2})\.)\s+(?=\p{Uppercase_Letter})/u;
 // A deadline by itself, unlike the "рок" that is a period for enrolment.
 const DEADLINE_REGEX =
   /(?<!\p{Letter})(?:кра(?:ен|јниот) рок|рок(?:от)?(?=:| за (?:аплик|аплиц|достав|испра|поднес|пријав)))(?!\p{Letter})/giu;
@@ -61,7 +62,9 @@ const TIME_REGEX =
 
 // The date is the first day of a period, whose last day can follow.
 const START_REGEX = /(?<!\p{Letter})од \d$/iu;
-const END_REGEX = /^\D{0,30}?(?:(?<!\p{Letter})до|[-–]) ?(?=\d)/iu;
+// Another part of the sentence can have the last day for something else.
+const END_REGEX =
+  /^(?:(?! а )[^\d,;]){0,30}?(?:(?<!\p{Letter})до|[-–]) ?(?=\d)/iu;
 
 type Deadline = { date: string; time: string | undefined };
 
