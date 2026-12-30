@@ -59,6 +59,13 @@ describe('formatDeadline', () => {
   });
 
   it.each([
+    'Рокот за пополнување на формата е до среда (18.12.2026) до 23:59.',
+    'Краен рок за пријавување: 18.12.2026 година (среда).',
+  ])('ignores a date with another weekday in "%s"', (line) => {
+    expect(format(line)).toBeUndefined();
+  });
+
+  it.each([
     ['no deadline', 'Предавањето е на 21.12.2026.'],
     ['a period for enrolment', 'Вториот уписен рок почнува на 21.12.2026.'],
     [

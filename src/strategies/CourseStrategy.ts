@@ -36,21 +36,26 @@ const DEFAULT_IMAGE_REGEX = /\/core\/(?:\d+\/)?u\/f\d/u;
 const isImageLink = (link: string): boolean =>
   ['http:', 'https:'].includes(URL.parse(link)?.protocol ?? '');
 
-// Files are below the text of a post, not in it.
+// Files are below the text of a post, not in it. Pictures are not links.
 const formatFiles = ($element: Cheerio<Element>, maxLength: number): string => {
   const $files = $element
-    .find('a[href*="/mod_forum/attachment/"]')
-    .not('.post-content-container a');
+    .find(
+      'a[href*="/mod_forum/attachment/"], img[src*="/mod_forum/attachment/"]',
+    )
+    .not('.post-content-container *');
   const lines: string[] = [];
   let length = 0;
 
   for (let index = 0; index < $files.length; index++) {
     const $file = $files.eq(index);
-    const url = URL.parse($file.attr('href') ?? '', COURSES_URL)?.href;
-    const name = truncateString($file.text().trim(), 100);
+    const url = URL.parse(
+      $file.attr('href') ?? $file.attr('src') ?? '',
+      COURSES_URL,
+    )?.href;
 
-    if (url === undefined || name === '') continue;
+    if (url === undefined) continue;
 
+    const name = truncateString($file.text().trim() || 'Слика', 100);
     const line = `📄 ${hyperlink(escapeLinkText(name), encodeLink(url))}`;
 
     if (length + line.length >= maxLength) continue;
@@ -97,11 +102,11 @@ export class CourseStrategy extends HtmlStrategy {
       maxLength: MAX_TEXT_LENGTH,
       moreUrl: link ?? undefined,
     });
-    // A section holds at most three texts.
     const files = formatFiles(
       $element,
       MAX_CONTENT_LENGTH - text.length - links.length,
     );
+    // A section holds at most three texts.
     const content = [text, links, files]
       .filter((part) => part !== '')
       .join('\n\n');

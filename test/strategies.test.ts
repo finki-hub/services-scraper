@@ -487,7 +487,7 @@ describe('CourseStrategy', () => {
       await import('../src/strategies/CourseStrategy.js');
     const post = new CourseStrategy().getPostData(
       loadElement(
-        '<article><h4><a>Анкета</a></h4><time datetime="2026-12-14T10:34:09+01:00">Monday</time><div><div class="post-content-container"><p>Пополнете ја анкетата најдоцна до 18.12.2026.</p></div><div><a href="https://courses.finki.ukim.mk/pluginfile.php/1/mod_forum/attachment/2/lista%20(1).pdf?forcedownload=1"><img src="/pdf"> Листа (1).pdf </a></div></div></article>',
+        '<article><h4><a>Анкета</a></h4><time datetime="2026-12-14T10:34:09+01:00">Monday</time><div><div class="post-content-container"><p>Пополнете ја анкетата најдоцна до 18.12.2026.</p></div><div><a href="https://courses.finki.ukim.mk/pluginfile.php/1/mod_forum/attachment/2/lista%20(1).pdf?forcedownload=1"><img src="/pdf"> Листа (1).pdf </a></div><img src="https://courses.finki.ukim.mk/pluginfile.php/1/mod_forum/attachment/2/p.png"></div></article>',
         'article',
       ),
     );
@@ -495,7 +495,7 @@ describe('CourseStrategy', () => {
 
     expect(strings).toContain('### Анкета\n⏰ Рок: петок, 18.12.2026');
     expect(strings).toContain(
-      '📄 [Листа (1).pdf](https://courses.finki.ukim.mk/pluginfile.php/1/mod_forum/attachment/2/lista%20%281%29.pdf?forcedownload=1)',
+      '📄 [Листа (1).pdf](https://courses.finki.ukim.mk/pluginfile.php/1/mod_forum/attachment/2/lista%20%281%29.pdf?forcedownload=1)\n📄 [Слика](https://courses.finki.ukim.mk/pluginfile.php/1/mod_forum/attachment/2/p.png)',
     );
   });
 
