@@ -68,7 +68,7 @@ type HtmlContentOptions = {
 
 type Link = { isPlain?: boolean; label: string; url: URL };
 
-const parseUrl = (href: string, base: string): undefined | URL => {
+export const parseUrl = (href: string, base: string): undefined | URL => {
   if (href.trim() === '' || href.trimStart().startsWith('#')) return undefined;
 
   const url = URL.parse(href, base);

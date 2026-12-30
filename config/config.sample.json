@@ -98,6 +98,14 @@
       "successDelay": 3600000,
       "enabled": false
     },
+    "mon": {
+      "strategy": "mon",
+      "link": "https://mon.gov.mk/mk-MK",
+      "accentColor": "#B91C1C",
+      "name": "Конкурси на МОН",
+      "successDelay": 3600000,
+      "enabled": false
+    },
     "bnp-activities": {
       "strategy": "activities",
       "link": "https://courses.finki.ukim.mk/course/view.php?id=2839",

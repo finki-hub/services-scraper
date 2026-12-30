@@ -31,7 +31,8 @@ const ENGLISH_MONTHS = [
   'december',
 ];
 
-const SENTENCE_REGEX = /(?<=[!?]|\p{Letter}\.)\s+(?=\p{Uppercase_Letter})/u;
+const SENTENCE_REGEX =
+  /(?<=[!?]|(?:\p{Letter}|(?<!\d)20\d{2})\.)\s+(?=\p{Uppercase_Letter})/u;
 // A deadline by itself, unlike the "рок" that is a period for enrolment.
 const DEADLINE_REGEX =
   /(?<!\p{Letter})(?:кра(?:ен|јниот) рок|рок(?:от)?(?=:| за (?:аплик|аплиц|достав|испра|поднес|пријав)))(?!\p{Letter})/giu;
@@ -59,6 +60,12 @@ const ENGLISH_DATE_REGEX =
 const TIME_REGEX =
   /^(?:(?! од )[^\d.]){0,25}(?<hour>\d{1,2}):(?<minute>\d{2})(?!\d| ?(?:до|[-–]))/iu;
 
+// The date is the first day of a period, whose last day can follow.
+const START_REGEX = /(?<!\p{Letter})од \d$/iu;
+// Another part of the sentence can have the last day for something else.
+const END_REGEX =
+  /^(?:(?! а )[^\d,;]){0,30}?(?:(?<!\p{Letter})до|[-–]) ?(?=\d)/iu;
+
 type Deadline = { date: string; time: string | undefined };
 
 const parseDeadline = (text: string): Deadline | undefined => {
@@ -67,11 +74,19 @@ const parseDeadline = (text: string): Deadline | undefined => {
   if (match?.groups === undefined) return undefined;
 
   const { day = '', month, name = '', year } = match.groups;
+  const rest = text.slice(match[0].length);
+
+  if (START_REGEX.test(match[0].slice(0, match[0].indexOf(day) + 1))) {
+    const end = END_REGEX.exec(rest);
+
+    return end === null ? undefined : parseDeadline(rest.slice(end[0].length));
+  }
+
   const monthName = name.toLowerCase();
   const monthNumber =
     month ??
     Math.max(MONTHS.indexOf(monthName), ENGLISH_MONTHS.indexOf(monthName)) + 1;
-  const time = TIME_REGEX.exec(text.slice(match[0].length))?.groups;
+  const time = TIME_REGEX.exec(rest)?.groups;
 
   return {
     date: `${year}-${String(monthNumber).padStart(2, '0')}-${day.padStart(2, '0')}`,
