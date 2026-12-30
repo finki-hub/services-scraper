@@ -49,21 +49,29 @@ const SENTENCE_REGEX =
 // A deadline by itself, unlike the "рок" that is a period for enrolment.
 const DEADLINE_REGEX =
   /(?<!\p{Letter})(?:кра(?:ен|јниот) рок|рок(?:от)?(?=:| за (?:апли|достав|испра|поднес|пополн|пријав)))(?!\p{Letter})/giu;
-const ENGLISH_DEADLINE_REGEX = /\bdeadline(?=:)/giu;
+// "The deadline for" something, whatever it is, up to its date.
+const NAMED_DEADLINE_REGEX =
+  /(?<!\p{Letter})рокот за (?=(?!жалб|забелешк|објав|приговор)[^,:;]{1,90} (?:до|со|е) \D{0,15}\d)/giu;
+const ENGLISH_DEADLINE_REGEX = /\bdeadline(?=:| for [a-z ]{1,40} is \d)/giu;
 const LAST_DAY_REGEX = /(?<!\p{Letter})(?:најдоцна до|заклучно со)(?= )/giu;
 // The start of a period for doing something, up to its last day.
 const PERIOD_REGEX =
   /(?<!\p{Letter})од \d{1,2}[\d\p{Letter} .]{0,25}(?:до |[-–] ?)(?=(?:\p{Letter}+, ?)?\d)/giu;
 const EXTENSION_REGEX =
-  /(?<!\p{Letter})(?:отворен|продолжен|се одвива)[ао]? до (?=(?:\p{Letter}+, ?)?\d)/giu;
+  /(?<!\p{Letter})(?:отворен[ао]?|продолжен[ао]?|се одвива|се продолжува) до (?=(?:\p{Letter}+, ?)?\d)/giu;
 const PERIOD_ACTION_REGEX =
   /(?<!\p{Letter})(?:аплиц|достав|завер(?:ка|ув)|запишув|поднес|пријав(?:ат(?!\p{Letter})|ув)|упис(?:от)?(?!\p{Letter}))/iu;
+// What a date is for when the sentence names no action.
+const SUBJECT_REGEX =
+  /(?<!\p{Letter})(?:конкурсот|повикот|рокот за|формата)(?!\p{Letter})/iu;
 // What else has a period, which can be in the same sentence.
 const ACTIVITY_REGEX =
   /(?<!\p{Letter})(?:курс|настава|обук|пракс|работилниц)/iu;
+// The end of an ordinal number, like in "20-ти септември".
+const ORDINAL_REGEX = /(?<=\d)-?[вмт]и(?= )/gu;
 // What a last day has to be for.
 const ACTION_REGEX =
-  /(?<!\p{Letter})(?:аплицира|достав|заверка|испрат|поднес|пополн|пријав(?:ат|и)(?!\p{Letter})|упис(?:от)?(?!\p{Letter}))/iu;
+  /(?<!\p{Letter})(?:аплицира|достав|заверка|испрат|поднес|пополн|пријав(?:ат|и|ува{2}т)(?!\p{Letter})|упис(?:от)?(?!\p{Letter}))/iu;
 const OBJECTION_REGEX = /жалб|забелешк|приговор/iu;
 const DATE_REGEX =
   /^\D{0,100}(?<day>\d{1,2})(?:\. ?(?<month>\d{1,2})\. ?| (?<name>\p{Letter}+) )(?<year>20\d{2})(?!\d)/u;
@@ -133,20 +141,25 @@ const findDeadline = (
   lines: string[],
   published: string,
 ): undefined | { countdown: string; day: string } => {
-  const sentences = lines.flatMap((line) => line.split(SENTENCE_REGEX));
+  const sentences = lines.flatMap((line) =>
+    line.replaceAll(ORDINAL_REGEX, '').split(SENTENCE_REGEX),
+  );
   const lastDays = sentences.flatMap((sentence) =>
     findAfter(sentence, LAST_DAY_REGEX).map((deadline) => ({
       deadline,
-      isClear: ACTION_REGEX.test(sentence) && !OBJECTION_REGEX.test(sentence),
+      isClear:
+        (ACTION_REGEX.test(sentence) || SUBJECT_REGEX.test(sentence)) &&
+        !OBJECTION_REGEX.test(sentence),
       isObjection: OBJECTION_REGEX.test(sentence),
     })),
   );
   const explicit = sentences.flatMap((sentence) => [
     ...findAfter(sentence, DEADLINE_REGEX),
+    ...findAfter(sentence, NAMED_DEADLINE_REGEX),
     ...findAfter(sentence, ENGLISH_DEADLINE_REGEX),
   ]);
   const periods = sentences.flatMap((sentence) =>
-    PERIOD_ACTION_REGEX.test(sentence) &&
+    (PERIOD_ACTION_REGEX.test(sentence) || SUBJECT_REGEX.test(sentence)) &&
     !ACTIVITY_REGEX.test(sentence) &&
     !OBJECTION_REGEX.test(sentence)
       ? [
