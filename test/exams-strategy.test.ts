@@ -25,7 +25,9 @@ const TITLE = 'Winter exams';
 const NOTICE_BOARD_URL = 'https://finki.ukim.mk/announcements/';
 const LIST_NAME = 'По договор';
 const LISTED_SUBJECT = 'Визуелизација';
+const REMOVED_HEADING = 'Отстранети испити';
 const STABLE_CHECKS = 5;
+const UNPLACED_REGEX = /,"unplaced":\[[^\]]*\]/u;
 const HIDDEN_REGEX = /\+ уште \d+ промени/u;
 
 const createCard = (link: string) =>
@@ -363,7 +365,7 @@ describe('exam change notifications', () => {
 
     expect(text).toContain('Додадени испити');
     expect(text).toContain('Веројатност');
-    expect(text).toContain('Отстранети испити');
+    expect(text).toContain(REMOVED_HEADING);
     expect(text).toContain('Физика');
   });
 
@@ -380,7 +382,7 @@ describe('exam change notifications', () => {
     expect(text).toContain(
       'отстранет термин: 15.01.2027 (Петок), 08:30 - 09:00, 117',
     );
-    expect(text).not.toContain('Отстранети испити');
+    expect(text).not.toContain(REMOVED_HEADING);
   });
 
   it('lists merged slots of an exam as one change', async () => {
@@ -393,7 +395,7 @@ describe('exam change notifications', () => {
       'додаден термин: 15.01.2027 (Петок), 08:00 - 09:00, лаб. 2',
     );
     expect(text).not.toContain('Додадени испити');
-    expect(text).not.toContain('Отстранети испити');
+    expect(text).not.toContain(REMOVED_HEADING);
   });
 
   it('notices an exam moved next to the table', async () => {
@@ -407,9 +409,41 @@ describe('exam change notifications', () => {
 
     expect(counts).toStrictEqual([0, 0, 0, 0, 1, 0]);
     expect(text).toContain('надвор од табелата, без доделена просторија');
-    expect(text).not.toContain('Отстранети испити');
+    expect(text).not.toContain(REMOVED_HEADING);
     expect(text).not.toContain('година');
   });
+
+  it.each([true, false])(
+    'does not call a label next to the table a moved exam (recorded: %s)',
+    async (isRecorded) => {
+      const strategy = new ExamsStrategy();
+      const label = { Y3: 'Странски студенти' };
+      await runChecks(
+        strategy,
+        [createDay({ B3: 'Физика', B5: 'Странски студенти', ...label })],
+        1,
+      );
+
+      if (!isRecorded) {
+        const saved = cache.snapshots.get('spreadsheets') ?? '';
+        cache.snapshots.set('spreadsheets', saved.replace(UNPLACED_REGEX, ''));
+        await runChecks(
+          strategy,
+          [createDay({ B3: 'Физика', B5: 'Странски студенти', ...label })],
+          1,
+        );
+      }
+
+      const { text } = await runChecks(
+        strategy,
+        [createDay({ B3: 'Физика', ...label })],
+        STABLE_CHECKS,
+      );
+
+      expect(text).toContain(REMOVED_HEADING);
+      expect(text).not.toContain('надвор од табелата');
+    },
+  );
 
   it('sends a general message when the layout is unknown', async () => {
     const strategy = new ExamsStrategy();

@@ -29,6 +29,8 @@ const targets = isProduction
       {
         level: logLevel,
         options: {
+          // Old files are removed by date; their numbers restart.
+          dateFormat: 'yyyy-MM-dd',
           file: join('.', 'logs', 'bot'),
           frequency: 'daily',
           limit: {

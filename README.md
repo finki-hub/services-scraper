@@ -59,7 +59,7 @@ PostHog analytics are optional and disabled when `POSTHOG_KEY` is empty. Events 
 
 ## Logging
 
-In production (`NODE_ENV=production`), logs are emitted as JSON to stdout and rotated in `logs/` daily or at 10 MB, keeping seven rotated files. The active file is `logs/bot.<n>.log`. Outside production, logs use `pino-pretty` on stdout.
+In production (`NODE_ENV=production`), logs are emitted as JSON to stdout and rotated in `logs/` daily or at 10 MB, keeping seven rotated files. The active file is `logs/bot.<date>.<n>.log`. Outside production, logs use `pino-pretty` on stdout.
 
 | Variable    | Default | Description                                                                 |
 | ----------- | ------- | --------------------------------------------------------------------------- |
