@@ -157,13 +157,15 @@ const getMissingLinks = (
  *
  * @param previous - The version that was announced.
  * @param current - The version that is on the site.
- * @param base - The address of the post.
+ * @param options - How to read and show them.
+ * @param options.base - The address of the post.
+ * @param options.factsLabel - What changed when the facts did.
  * @returns What changed, or undefined if only spaces or formatting did.
  */
 export const getContentChange = (
   previous: SavedContent,
   current: SavedContent,
-  base: string,
+  { base, factsLabel }: { base: string; factsLabel: string },
 ): ContentChange | undefined => {
   const oldContent = readPlainContent(previous.html, base, previous.title);
   const newContent = readPlainContent(current.html, base, current.title);
@@ -204,10 +206,7 @@ export const getContentChange = (
     fingerprint,
     sections: [
       ['Изменет наслов', titles.map((pair) => toItem(formatPair(pair)))],
-      [
-        'Изменет датум или место',
-        facts.map((pair) => toItem(formatPair(pair))),
-      ],
+      [factsLabel, facts.map((pair) => toItem(formatPair(pair)))],
       ['Изменет текст', pairs.map((pair) => toItem(formatPair(pair)))],
       ['Додаден текст', added.map((line) => toItem(formatText(line)))],
       [

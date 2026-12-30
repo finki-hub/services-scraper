@@ -107,6 +107,8 @@ export type ContentLinks = {
 export type PostDetail = {
   // Compared to find edits, so it must not depend on how it is shown.
   facts: string;
+  // Shown instead of the deadline in the text.
+  isDeadline?: boolean;
   // Edits of what is over are not announced.
   isOver: boolean;
   // Shown under the title.
@@ -128,6 +130,9 @@ type PostDetails = ReadonlyMap<number, PostDetail>;
 
 export abstract class WordPressStrategy implements ScraperStrategy {
   public abstract collection: string;
+
+  // What changed when the facts of a post did.
+  public factsLabel = 'Изменет датум или место';
 
   public includeContent = true;
 
@@ -176,7 +181,7 @@ export abstract class WordPressStrategy implements ScraperStrategy {
                 contentLinks.byTitle.get(this.getTitle(item)) ??
                 contentLinks.fallback,
             },
-        details.get(item.id)?.line,
+        details.get(item.id),
       ),
     );
     // A response without all contents says nothing about edits.
@@ -228,17 +233,20 @@ export abstract class WordPressStrategy implements ScraperStrategy {
     return Promise.resolve(new Map());
   }
 
-  protected getPostData(item: WordPressItem, detail?: string): PostData {
+  protected getPostData(item: WordPressItem, detail?: PostDetail): PostData {
     const title = escapeLinkText(
       truncateString(this.getTitle(item), MAX_TITLE_LENGTH),
     );
     const titleText = this.includeContent
       ? heading(hyperlink(title, item.link), HeadingLevel.Three)
       : heading(hyperlink(title, item.link), HeadingLevel.Two);
-    const deadline = this.includeContent ? this.getDeadline(item) : undefined;
+    const deadline =
+      this.includeContent && detail?.isDeadline !== true
+        ? this.getDeadline(item)
+        : undefined;
     const textDisplayComponents = [
       new TextDisplayBuilder().setContent(
-        [titleText, detail, deadline]
+        [titleText, detail?.line, deadline]
           .filter((line) => line !== undefined)
           .join('\n'),
       ),
@@ -378,7 +386,12 @@ export abstract class WordPressStrategy implements ScraperStrategy {
         html: item.content?.rendered ?? '',
         title: this.getTitle(item),
       };
-      const change = known && getContentChange(known, content, item.link);
+      const change =
+        known &&
+        getContentChange(known, content, {
+          base: item.link,
+          factsLabel: this.factsLabel,
+        });
 
       if (known === undefined || change === undefined) {
         this.edits.forget(id);
@@ -389,9 +402,12 @@ export abstract class WordPressStrategy implements ScraperStrategy {
         edits.push({
           change,
           content,
-          facts: [detail?.line, this.getDeadline(item, known)].filter(
-            (line) => line !== undefined,
-          ),
+          facts: [
+            detail?.line,
+            detail?.isDeadline === true
+              ? undefined
+              : this.getDeadline(item, known),
+          ].filter((line) => line !== undefined),
           id,
           isOver: detail?.isOver ?? false,
           isStable,

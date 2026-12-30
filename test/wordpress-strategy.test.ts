@@ -29,7 +29,7 @@ const createApiItem = (overrides: Record<string, unknown> = {}) => ({
   // eslint-disable-next-line camelcase -- WordPress REST API fixture field
   date_gmt: '1970-01-01T00:01:50',
   id: 42,
-  link: 'https://finki.ukim.mk/jobs-and-internships/current-item/',
+  link: 'https://finki.ukim.mk/announcement/current-item/',
   title: { rendered: 'Current &amp; item' },
   ...overrides,
 });
@@ -115,8 +115,9 @@ describe('WordPress collection and identity behavior', () => {
         }),
       ]),
     );
-    const { JobsStrategy } = await import('../src/strategies/JobsStrategy.js');
-    const strategy = new JobsStrategy();
+    const { AnnouncementsStrategy } =
+      await import('../src/strategies/AnnouncementsStrategy.js');
+    const strategy = new AnnouncementsStrategy();
 
     const result = await strategy.getChanges({
       cookie: undefined,
@@ -131,7 +132,7 @@ describe('WordPress collection and identity behavior', () => {
     result.commit();
 
     expect(cacheMocks.markPostsSeen).toHaveBeenCalledWith('jobs', [
-      'wordpress:jobs-and-internships:42',
+      'wordpress:announcement:42',
     ]);
     expect(cacheMocks.setSnapshot).toHaveBeenCalledWith(
       'jobs',
@@ -141,7 +142,7 @@ describe('WordPress collection and identity behavior', () => {
   });
 
   it('continues normally after canonical WordPress IDs are seeded', async () => {
-    const canonicalId = 'wordpress:jobs-and-internships:42';
+    const canonicalId = 'wordpress:announcement:42';
     cacheMocks.getSeenPostIds.mockReturnValue(
       new Set([canonicalId, 'https://finki.ukim.mk/mk/content/legacy']),
     );
@@ -153,13 +154,14 @@ describe('WordPress collection and identity behavior', () => {
         createApiItem(),
         createApiItem({
           id: 43,
-          link: 'https://finki.ukim.mk/jobs-and-internships/new-item/',
+          link: 'https://finki.ukim.mk/announcement/new-item/',
           title: { rendered: 'New item' },
         }),
       ]),
     );
-    const { JobsStrategy } = await import('../src/strategies/JobsStrategy.js');
-    const strategy = new JobsStrategy();
+    const { AnnouncementsStrategy } =
+      await import('../src/strategies/AnnouncementsStrategy.js');
+    const strategy = new AnnouncementsStrategy();
 
     const result = await strategy.getChanges({
       cookie: undefined,
@@ -169,12 +171,12 @@ describe('WordPress collection and identity behavior', () => {
     });
 
     expect(result.posts).toHaveLength(1);
-    expect(result.posts[0]?.id).toBe('wordpress:jobs-and-internships:43');
+    expect(result.posts[0]?.id).toBe('wordpress:announcement:43');
   });
 
   it('delivers a window disjoint from canonical cache IDs', async () => {
     cacheMocks.getSeenPostIds.mockReturnValue(
-      new Set(['wordpress:jobs-and-internships:1']),
+      new Set(['wordpress:announcement:1']),
     );
     cacheMocks.getSnapshot.mockImplementation((_, key) =>
       key === 'wordpress-rest-cutover' ? '100' : undefined,
@@ -182,8 +184,9 @@ describe('WordPress collection and identity behavior', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       Response.json([createApiItem({ id: 42 }), createApiItem({ id: 43 })]),
     );
-    const { JobsStrategy } = await import('../src/strategies/JobsStrategy.js');
-    const strategy = new JobsStrategy();
+    const { AnnouncementsStrategy } =
+      await import('../src/strategies/AnnouncementsStrategy.js');
+    const strategy = new AnnouncementsStrategy();
 
     const result = await strategy.getChanges({
       cookie: undefined,
@@ -202,7 +205,7 @@ describe('WordPress pagination and request errors', () => {
     const firstPage = Array.from({ length: 100 }, (_, index) =>
       createApiItem({
         id: index,
-        link: `https://finki.ukim.mk/jobs-and-internships/item-${index}/`,
+        link: `https://finki.ukim.mk/announcement/item-${index}/`,
       }),
     );
     const fetchMock = vi
@@ -212,12 +215,13 @@ describe('WordPress pagination and request errors', () => {
         Response.json([
           createApiItem({
             id: 101,
-            link: 'https://finki.ukim.mk/jobs-and-internships/item-101/',
+            link: 'https://finki.ukim.mk/announcement/item-101/',
           }),
         ]),
       );
-    const { JobsStrategy } = await import('../src/strategies/JobsStrategy.js');
-    const strategy = new JobsStrategy();
+    const { AnnouncementsStrategy } =
+      await import('../src/strategies/AnnouncementsStrategy.js');
+    const strategy = new AnnouncementsStrategy();
 
     const result = await strategy.getChanges({
       cookie: undefined,
@@ -227,11 +231,11 @@ describe('WordPress pagination and request errors', () => {
     });
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      'https://finki.ukim.mk/wp-json/wp/v2/jobs-and-internships?per_page=100&offset=0&_embed=1',
+      'https://finki.ukim.mk/wp-json/wp/v2/announcement?per_page=100&offset=0&_embed=1',
     );
     expect(fetchMock.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'https://finki.ukim.mk/wp-json/wp/v2/jobs-and-internships?per_page=1&offset=100&_embed=1',
+      'https://finki.ukim.mk/wp-json/wp/v2/announcement?per_page=1&offset=100&_embed=1',
     );
     expect(fetchMock.mock.calls[1]?.[1]?.signal).toBeInstanceOf(AbortSignal);
     expect(result.itemsFound).toBe(101);
@@ -249,8 +253,9 @@ describe('WordPress pagination and request errors', () => {
           ),
         ),
       );
-    const { JobsStrategy } = await import('../src/strategies/JobsStrategy.js');
-    const strategy = new JobsStrategy();
+    const { AnnouncementsStrategy } =
+      await import('../src/strategies/AnnouncementsStrategy.js');
+    const strategy = new AnnouncementsStrategy();
 
     const result = await strategy.getChanges({
       cookie: undefined,
@@ -276,8 +281,9 @@ describe('WordPress pagination and request errors', () => {
           Response.json(page, { headers: { 'X-WP-Total': '100' } }),
         ),
       );
-    const { JobsStrategy } = await import('../src/strategies/JobsStrategy.js');
-    const strategy = new JobsStrategy();
+    const { AnnouncementsStrategy } =
+      await import('../src/strategies/AnnouncementsStrategy.js');
+    const strategy = new AnnouncementsStrategy();
 
     const result = await strategy.getChanges({
       cookie: undefined,
@@ -295,8 +301,9 @@ describe('WordPress pagination and request errors', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(null, { status: 503 }),
     );
-    const { JobsStrategy } = await import('../src/strategies/JobsStrategy.js');
-    const strategy = new JobsStrategy();
+    const { AnnouncementsStrategy } =
+      await import('../src/strategies/AnnouncementsStrategy.js');
+    const strategy = new AnnouncementsStrategy();
 
     await expect(
       strategy.getChanges({
@@ -311,8 +318,9 @@ describe('WordPress pagination and request errors', () => {
   it('reports WordPress network failures', async () => {
     cacheMocks.getSeenPostIds.mockReturnValue(new Set());
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('network down'));
-    const { JobsStrategy } = await import('../src/strategies/JobsStrategy.js');
-    const strategy = new JobsStrategy();
+    const { AnnouncementsStrategy } =
+      await import('../src/strategies/AnnouncementsStrategy.js');
+    const strategy = new AnnouncementsStrategy();
 
     await expect(
       strategy.getChanges({
@@ -327,8 +335,9 @@ describe('WordPress pagination and request errors', () => {
   it('does not commit an empty WordPress collection', async () => {
     cacheMocks.getSeenPostIds.mockReturnValue(new Set());
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json([]));
-    const { JobsStrategy } = await import('../src/strategies/JobsStrategy.js');
-    const strategy = new JobsStrategy();
+    const { AnnouncementsStrategy } =
+      await import('../src/strategies/AnnouncementsStrategy.js');
+    const strategy = new AnnouncementsStrategy();
 
     await expect(
       strategy.getChanges({
@@ -345,8 +354,9 @@ describe('WordPress pagination and request errors', () => {
 describe('WordPress content validation and rendering', () => {
   it('rejects external WordPress post and media URLs', async () => {
     cacheMocks.getSeenPostIds.mockReturnValue(new Set());
-    const { JobsStrategy } = await import('../src/strategies/JobsStrategy.js');
-    const strategy = new JobsStrategy();
+    const { AnnouncementsStrategy } =
+      await import('../src/strategies/AnnouncementsStrategy.js');
+    const strategy = new AnnouncementsStrategy();
 
     for (const item of [
       createApiItem({ link: 'https://evil.example/phishing' }),
@@ -392,8 +402,9 @@ describe('WordPress content validation and rendering', () => {
         }),
       ]),
     );
-    const { JobsStrategy } = await import('../src/strategies/JobsStrategy.js');
-    const strategy = new JobsStrategy();
+    const { AnnouncementsStrategy } =
+      await import('../src/strategies/AnnouncementsStrategy.js');
+    const strategy = new AnnouncementsStrategy();
 
     const result = await strategy.getChanges({
       cookie: undefined,
@@ -415,8 +426,9 @@ describe('WordPress content validation and rendering', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       Response.json([createApiItem()]),
     );
-    const { JobsStrategy } = await import('../src/strategies/JobsStrategy.js');
-    const strategy = new JobsStrategy();
+    const { AnnouncementsStrategy } =
+      await import('../src/strategies/AnnouncementsStrategy.js');
+    const strategy = new AnnouncementsStrategy();
 
     const result = await strategy.getChanges({
       cookie: undefined,
@@ -441,8 +453,9 @@ describe('WordPress content validation and rendering', () => {
         createApiItem({ content: createContent('item-300x200'), id: 2 }),
       ]),
     );
-    const { JobsStrategy } = await import('../src/strategies/JobsStrategy.js');
-    const { posts } = await new JobsStrategy().getChanges({
+    const { AnnouncementsStrategy } =
+      await import('../src/strategies/AnnouncementsStrategy.js');
+    const { posts } = await new AnnouncementsStrategy().getChanges({
       cookie: undefined,
       link: 'ignored',
       maxPosts: 5,
@@ -540,8 +553,9 @@ describe('WordPress content validation and rendering', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       Response.json([{ id: 42 }]),
     );
-    const { JobsStrategy } = await import('../src/strategies/JobsStrategy.js');
-    const strategy = new JobsStrategy();
+    const { AnnouncementsStrategy } =
+      await import('../src/strategies/AnnouncementsStrategy.js');
+    const strategy = new AnnouncementsStrategy();
 
     await expect(
       strategy.getChanges({
