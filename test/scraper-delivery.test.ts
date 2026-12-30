@@ -9,6 +9,7 @@ import { HttpError } from '../src/utils/http-error.js';
 const globalErrorRegex =
   /^(?:Uncaught Exception|Unhandled Promise Rejection) \([a-z_]+\)$/u;
 const stopScraperRegex = /stop scraper/u;
+const finishedRunRegex = /^\[delivery\] Finished: delivered, \d+ ms$/u;
 const stopScraperMessage = 'stop scraper';
 
 beforeEach(() => {
@@ -426,6 +427,22 @@ test('missing webhook fails explicitly without delivery or checkpoint', async ()
   expect(fixture.sleep).toHaveBeenCalledWith(456);
 
   fixture.assertSafe();
+});
+
+test('logs a finished run, but not a failed one', async () => {
+  const successful = await setupRun({});
+  await successful.run();
+
+  expect(successful.log).toHaveBeenCalledWith(
+    expect.stringMatching(finishedRunRegex),
+  );
+
+  const failed = await setupRun({ webhook: false });
+  await failed.run();
+
+  expect(failed.log).not.toHaveBeenCalledWith(
+    expect.stringContaining('Finished'),
+  );
 });
 
 test('oversized post is rejected during preflight before any webhook send', async () => {

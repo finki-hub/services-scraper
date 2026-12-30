@@ -1,6 +1,7 @@
 export const LOG_MESSAGES = {
   cookieInvalid: 'Cookie is invalid',
   fetchedCookie: 'Fetched cookie',
+  finished: 'Finished',
   initializing: 'Initializing...',
   noNewPosts: 'No new posts',
   searching: 'Searching...',
