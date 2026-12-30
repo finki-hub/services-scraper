@@ -9,6 +9,7 @@ import { HttpError } from '../src/utils/http-error.js';
 const globalErrorRegex =
   /^(?:Uncaught Exception|Unhandled Promise Rejection) \([a-z_]+\)$/u;
 const stopScraperRegex = /stop scraper/u;
+const finishedRunRegex = /^\[delivery\] Finished: delivered, \d+ ms$/u;
 const stopScraperMessage = 'stop scraper';
 
 beforeEach(() => {
@@ -429,13 +430,12 @@ test('missing webhook fails explicitly without delivery or checkpoint', async ()
 });
 
 test('logs a finished run, but not a failed one', async () => {
-  const finished = expect.stringMatching(
-    /^\[delivery\] Finished: delivered, \d+ ms$/u,
-  );
   const successful = await setupRun({});
   await successful.run();
 
-  expect(successful.log).toHaveBeenCalledWith(finished);
+  expect(successful.log).toHaveBeenCalledWith(
+    expect.stringMatching(finishedRunRegex),
+  );
 
   const failed = await setupRun({ webhook: false });
   await failed.run();
