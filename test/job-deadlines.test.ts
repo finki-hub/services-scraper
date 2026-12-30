@@ -26,20 +26,38 @@ const DEADLINE = '⏰ Рок: петок, 25.12.2026';
 // Enough checks for an edit to settle.
 const SETTLED = 7;
 
+const OTHER_JOB = {
+  content: { rendered: '<p>Друга пракса</p>' },
+  // eslint-disable-next-line camelcase -- WordPress REST API field name
+  date_gmt: '2026-12-01T10:00:00',
+  id: 2,
+  link: 'https://finki.ukim.mk/jobs-and-internships/druga/',
+  title: { rendered: 'Друга пракса' },
+};
+
 type Site = {
   // On the page that lists the jobs, unless the job is not there yet.
   deadline?: string | undefined;
   isListed?: boolean;
+  // Which page of the list has the job. The first one has another job.
+  listPage?: number;
   status?: number;
   text?: string;
 };
 
 const getPage = (
   url: string,
-  { deadline = '25.12.2026', isListed = true, status = 200, text = '' }: Site,
+  {
+    deadline = '25.12.2026',
+    isListed = true,
+    listPage = 1,
+    status = 200,
+    text = '',
+  }: Site,
 ): Response => {
   if (url.includes('/wp-json/')) {
     return Response.json([
+      ...(listPage === 1 ? [] : [OTHER_JOB]),
       {
         content: { rendered: `<p>Дојдете на пракса. ${text}</p>` },
         // eslint-disable-next-line camelcase -- WordPress REST API field name
@@ -59,10 +77,12 @@ const getPage = (
     return new Response(`<div class="job-single__meta">${meta}</div>`);
   }
 
+  if (!isListed) return new Response('', { status });
+
+  const link = url.endsWith(`?pg=${listPage}`) ? LINK : OTHER_JOB.link;
+
   return new Response(
-    isListed
-      ? `<article class="job-card"><h2 class="job-card__title"><a href="${LINK}">Пракса</a></h2><div class="job-card__meta">${meta}</div></article>`
-      : '',
+    `<article class="job-card"><h2 class="job-card__title"><a href="${link}">Пракса</a></h2><div class="job-card__meta">${meta}</div></article>`,
     { status },
   );
 };
@@ -153,6 +173,21 @@ describe('job deadlines', () => {
     expect(messages).toHaveLength(1);
     expect(messages[0]).toContain('⏰ Рок: среда, 30.12.2026');
     expect(messages[0]).toContain('Изменет рок');
+  });
+
+  it('announces a new deadline of a job on the second page', async () => {
+    const strategy = new JobsStrategy();
+    // Too old to have its own page read.
+    vi.setSystemTime('2026-12-18T10:00:00Z');
+    await run(strategy, { listPage: 2 });
+
+    const messages = await run(
+      strategy,
+      { deadline: '30.12.2026', listPage: 2 },
+      SETTLED,
+    );
+
+    expect(messages.join('\n')).toContain(`](${LINK}`);
   });
 
   it('says nothing about edits of a job that has expired', async () => {

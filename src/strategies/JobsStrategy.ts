@@ -33,6 +33,25 @@ const fetchPage = async (url: string): Promise<cheerio.CheerioAPI> => {
   return cheerio.load(await response.text());
 };
 
+const findListed = (
+  $: cheerio.CheerioAPI,
+  items: readonly WordPressItem[],
+): Map<number, string> =>
+  new Map(
+    $('.job-card')
+      .toArray()
+      .flatMap((element) => {
+        const $card = $(element);
+        const href = $card.find('.job-card__title a').attr('href') ?? '';
+        const url = URL.parse(href, JOBS_URL)?.href;
+        const item = items.find(({ link }) => link === url);
+
+        return item === undefined
+          ? []
+          : [[item.id, $card.find('.job-card__meta').text()] as const];
+      }),
+  );
+
 const createDetail = (
   text: string,
   item: WordPressItem,
@@ -72,18 +91,21 @@ export class JobsStrategy extends WordPressStrategy {
     const texts = new Map<number, string>();
 
     try {
-      const $ = await fetchPage(JOBS_URL);
+      let isDone = false;
+      let page = 1;
 
-      $('.job-card').each((_, element) => {
-        const $card = $(element);
-        const href = $card.find('.job-card__title a').attr('href') ?? '';
-        const url = URL.parse(href, JOBS_URL)?.href;
-        const item = items.find(({ link }) => link === url);
+      // Each page lists some of the jobs, from the newest one.
+      while (!isDone) {
+        const $ = await fetchPage(`${JOBS_URL}?pg=${page}`);
+        const found = findListed($, items);
 
-        if (item !== undefined) {
-          texts.set(item.id, $card.find('.job-card__meta').text());
-        }
-      });
+        const isRepeated = found.keys().every((id) => texts.has(id));
+
+        for (const [id, text] of found) texts.set(id, text);
+
+        isDone = isRepeated || texts.size >= items.length;
+        page += 1;
+      }
 
       const recent = Date.now() / 1_000 - RECENT_SECONDS;
 
