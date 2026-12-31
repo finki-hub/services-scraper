@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EduPageStrategy } from '../src/strategies/EduPageStrategy.js';
 
@@ -322,21 +322,11 @@ describe('EduPageStrategy timetable changes', () => {
     expect(cacheMocks.setSnapshot).not.toHaveBeenCalled();
   });
 
-  it('silently persists removal of active and inactive timetables', async () => {
+  it('rejects an empty listing before any snapshot commit', async () => {
     mockSnapshots(makeListingSnapshot('28', ['27', '28']));
 
-    const result = await runStrategy('', []);
-
-    expect(result.posts).toStrictEqual([]);
-    expect(cacheMocks.setSnapshot).not.toHaveBeenCalled();
-
-    result.commit();
-
-    expect(cacheMocks.setSnapshot).toHaveBeenCalledWith(
-      SCRAPER_ID,
-      LISTING_KEY,
-      makeListingSnapshot('', []),
-    );
+    await expect(runStrategy('', [])).rejects.toThrow('Too small');
+    expect(cacheMocks.setSnapshots).not.toHaveBeenCalled();
   });
 
   it('keeps deactivation silent when the active timetable remains listed', async () => {
@@ -723,5 +713,102 @@ describe('EduPageStrategy inactive timetable behavior', () => {
       'cards:v3:',
       '[]',
     );
+  });
+});
+
+const runDated = (
+  listing: { active: string; fetchedAt: number; ids: string[] },
+  lessons: { cards: ApiCard[]; fetchedAt: number },
+) => {
+  const listed = listingResponse(listing.active, listing.ids);
+  listed.headers.set('X-Timetables-Fetched-At', String(listing.fetchedAt));
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(listed)
+      .mockResolvedValueOnce(
+        Response.json(
+          { cards: lessons.cards },
+          {
+            headers: { 'X-Timetables-Fetched-At': String(lessons.fetchedAt) },
+          },
+        ),
+      ),
+  );
+
+  return new EduPageStrategy().getChanges({
+    cookie: undefined,
+    link: BASE_URL,
+    maxPosts: 20,
+    scraperId: SCRAPER_ID,
+  });
+};
+
+describe('EduPageStrategy out-of-order responses', () => {
+  const OLD = 1_000;
+  const SAVED = 2_000;
+  const NEW = 3_000;
+
+  const saved = {
+    cardsFetchedAt: SAVED,
+    defaultNum: '28',
+    fetchedAt: SAVED,
+    ttNums: ['27', '28'],
+  };
+
+  beforeEach(() => {
+    mockSnapshots(JSON.stringify(saved), {
+      'cards:v3:28': JSON.stringify([oldCard('card-1', 'Science')]),
+    });
+  });
+
+  it('ignores lessons older than the saved ones', async () => {
+    const result = await runDated(
+      { active: '28', fetchedAt: NEW, ids: ['27', '28'] },
+      { cards: [apiCard('card-1', { weeks: 'old' })], fetchedAt: OLD },
+    );
+
+    result.commit();
+
+    expect(result.posts).toStrictEqual([]);
+    expect(cacheMocks.setSnapshots).not.toHaveBeenCalled();
+  });
+
+  it('ignores an older listing with another active timetable', async () => {
+    const result = await runDated(
+      { active: '27', fetchedAt: OLD, ids: ['27'] },
+      { cards: [apiCard('card-1')], fetchedAt: NEW },
+    );
+
+    result.commit();
+
+    expect(result.posts).toStrictEqual([]);
+    expect(cacheMocks.setSnapshots).not.toHaveBeenCalled();
+  });
+
+  it('announces newer lessons beside an older listing and keeps the saved one', async () => {
+    const result = await runDated(
+      { active: '28', fetchedAt: OLD, ids: ['28'] },
+      { cards: [apiCard('card-1', { weeks: 'new' })], fetchedAt: NEW },
+    );
+
+    expectSingleUpdatePost(result);
+
+    result.commit();
+
+    expect(
+      JSON.parse(cacheMocks.setSnapshots.mock.calls[0]?.[1]['listing'] ?? ''),
+    ).toStrictEqual({ ...saved, cardsFetchedAt: NEW });
+  });
+
+  it('rejects an active timetable that lost all of its lessons', async () => {
+    await expect(
+      runDated(
+        { active: '28', fetchedAt: NEW, ids: ['27', '28'] },
+        { cards: [], fetchedAt: NEW },
+      ),
+    ).rejects.toThrow('The active timetable lost all of its lessons');
+    expect(cacheMocks.setSnapshots).not.toHaveBeenCalled();
   });
 });
