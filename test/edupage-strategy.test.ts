@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { EduPageStrategy } from '../src/strategies/EduPageStrategy.js';
 
@@ -25,16 +25,6 @@ type CardOptions = {
   teachers?: string[];
   weeks?: string;
 };
-type LookupRows = Partial<
-  Record<
-    'classes' | 'classrooms' | 'lessons' | 'teachers',
-    Array<Record<string, unknown>>
-  >
->;
-type StrategyOptions = {
-  cards?: Array<Record<string, unknown>>;
-  lookupRows?: LookupRows;
-};
 
 const makeListingSnapshot = (defaultNum: string, ttNums: string[]): string =>
   JSON.stringify({ defaultNum, ttNums });
@@ -58,20 +48,29 @@ const oldCard = (
   classrooms: options.classrooms ?? [],
   day: 'Понеделник',
   durationPeriods: '1',
-  period: '—',
+  period: '08:00 - 09:00',
   subject,
   teachers: options.teachers ?? [],
   weeks: options.weeks ?? '',
 });
 
-const currentCardRow = (cardId: string, weeks = '') => ({
-  days: '1000000',
-  durationperiods: '1',
+const toEntities = (names: string[] = []) =>
+  names.map((name) => ({ id: name, name, short: name }));
+
+const apiCard = (cardId: string, options: CardOptions = {}) => ({
+  classes: toEntities(options.classes),
+  classrooms: toEntities(options.classrooms),
+  dayIndex: 0,
+  durationPeriods: 1,
+  endTime: '09:00',
   id: cardId,
-  lessonid: 'lesson-1',
-  period: 'period-1',
-  weeks,
+  startTime: '08:00',
+  subject: { id: 'subject-1', name: 'Science', short: 'Science' },
+  teachers: toEntities(options.teachers),
+  weeks: options.weeks ?? '',
 });
+
+type ApiCard = ReturnType<typeof apiCard>;
 
 const expectSingleUpdatePost = (
   result: Awaited<ReturnType<EduPageStrategy['getChanges']>>,
@@ -85,81 +84,29 @@ const expectSingleUpdatePost = (
 };
 
 const listingResponse = (defaultNum: string, ttNums: string[]): Response =>
-  Response.json({
-    r: {
-      regular: {
-        // eslint-disable-next-line camelcase -- EduPage API field name
-        default_num: defaultNum,
+  Response.json(
+    ttNums.map((ttNum) => ({
+      dateFrom: '',
+      hidden: ttNum !== defaultNum,
+      id: ttNum,
+      title: `Timetable ${ttNum}`,
+      year: 2_026,
+    })),
+  );
 
-        timetables: ttNums.map((ttNum) => ({
-          name: `Timetable ${ttNum}`,
-          // eslint-disable-next-line camelcase -- EduPage API field name
-          tt_num: ttNum,
-        })),
-      },
-    },
-  });
-
-const timetableResponse = ({
-  cards = [],
-  lookupRows = {},
-}: StrategyOptions = {}): Response =>
-  Response.json({
-    r: {
-      dbiAccessorRes: {
-        tables: [
-          {
-            // eslint-disable-next-line camelcase -- EduPage API field name
-            data_rows: cards,
-            id: 'cards',
-          },
-          {
-            // eslint-disable-next-line camelcase -- EduPage API field name
-            data_rows: lookupRows.lessons ?? [
-              { id: 'lesson-1', subjectid: 'subject-1' },
-            ],
-            id: 'lessons',
-          },
-          {
-            // eslint-disable-next-line camelcase -- EduPage API field name
-            data_rows: [{ id: 'subject-1', name: 'Science' }],
-            id: 'subjects',
-          },
-          {
-            // eslint-disable-next-line camelcase -- EduPage API field name
-            data_rows: [{ id: 'period-1', name: '—' }],
-            id: 'periods',
-          },
-          {
-            // eslint-disable-next-line camelcase -- EduPage API field name
-            data_rows: lookupRows.classes ?? [],
-            id: 'classes',
-          },
-          {
-            // eslint-disable-next-line camelcase -- EduPage API field name
-            data_rows: lookupRows.classrooms ?? [],
-            id: 'classrooms',
-          },
-          {
-            // eslint-disable-next-line camelcase -- EduPage API field name
-            data_rows: lookupRows.teachers ?? [],
-            id: 'teachers',
-          },
-        ],
-      },
-    },
-  });
+const timetableResponse = (cards: ApiCard[] = []): Response =>
+  Response.json({ cards });
 
 const runStrategy = async (
   defaultNum: string,
   ttNums: string[],
-  options: StrategyOptions = {},
+  cards: ApiCard[] = [],
 ): Promise<Awaited<ReturnType<EduPageStrategy['getChanges']>>> => {
   const fetchMock = vi
     .fn<typeof fetch>()
     .mockResolvedValueOnce(listingResponse(defaultNum, ttNums));
   if (defaultNum !== '') {
-    fetchMock.mockResolvedValueOnce(timetableResponse(options));
+    fetchMock.mockResolvedValueOnce(timetableResponse(cards));
   }
   vi.stubGlobal('fetch', fetchMock);
 
@@ -170,12 +117,6 @@ const runStrategy = async (
     scraperId: SCRAPER_ID,
   });
 };
-
-beforeEach(() => {
-  vi.stubGlobal('Temporal', {
-    Now: { plainDateISO: () => ({ month: 8, year: 2_026 }) },
-  });
-});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -208,7 +149,7 @@ describe('EduPageStrategy baselines and request errors', () => {
     expect(cacheMocks.setSnapshots).toHaveBeenCalledExactlyOnceWith(
       SCRAPER_ID,
       {
-        'cards:v2:29': '[]',
+        'cards:v3:29': '[]',
         listing: makeListingSnapshot('29', ['29']),
       },
     );
@@ -216,61 +157,22 @@ describe('EduPageStrategy baselines and request errors', () => {
 
   it('treats malformed persisted cards JSON as a missing card baseline', async () => {
     mockSnapshots(makeListingSnapshot('28', ['28']), {
-      'cards:v2:28': '{broken',
+      'cards:v3:28': '{broken',
     });
 
-    const result = await runStrategy('28', ['28'], {
-      cards: [
-        {
-          days: '1000000',
-          durationperiods: '1',
-          id: 'card-1',
-          lessonid: 'lesson-1',
-        },
-      ],
-    });
+    const result = await runStrategy('28', ['28'], [apiCard('card-1')]);
 
     expect(result.posts).toStrictEqual([]);
     expect(cacheMocks.setSnapshots).not.toHaveBeenCalled();
   });
 
   it('rejects a non-2xx listing response even when its JSON matches the schema', async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
-      Response.json(
-        {
-          r: {
-            regular: {
-              // eslint-disable-next-line camelcase -- EduPage API field name
-              default_num: '29',
-              // eslint-disable-next-line camelcase -- EduPage API field name
-              timetables: [{ tt_num: '29' }],
-            },
-          },
-        },
-        { headers: { 'Content-Type': 'application/json' }, status: 503 },
-      ),
-    );
-    vi.stubGlobal('fetch', fetchMock);
-
-    await expect(
-      new EduPageStrategy().getChanges({
-        cookie: undefined,
-        link: BASE_URL,
-        maxPosts: 20,
-        scraperId: SCRAPER_ID,
-      }),
-    ).rejects.toThrow('EduPage listing request failed with status 503');
-    expect(cacheMocks.setSnapshots).not.toHaveBeenCalled();
-  });
-
-  it('rejects a non-2xx timetable response before any snapshot commit', async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(listingResponse('29', ['29']))
-      .mockResolvedValueOnce(
+      .mockResolvedValue(
         Response.json(
-          { r: { dbiAccessorRes: { tables: [] } } },
-          { headers: { 'Content-Type': 'application/json' }, status: 500 },
+          [{ dateFrom: '', hidden: false, id: '29', title: 'Timetable 29' }],
+          { status: 503 },
         ),
       );
     vi.stubGlobal('fetch', fetchMock);
@@ -282,7 +184,25 @@ describe('EduPageStrategy baselines and request errors', () => {
         maxPosts: 20,
         scraperId: SCRAPER_ID,
       }),
-    ).rejects.toThrow('EduPage timetable request failed with status 500');
+    ).rejects.toThrow('Timetable listing request failed with status 503');
+    expect(cacheMocks.setSnapshots).not.toHaveBeenCalled();
+  });
+
+  it('rejects a non-2xx timetable response before any snapshot commit', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(listingResponse('29', ['29']))
+      .mockResolvedValueOnce(Response.json({ cards: [] }, { status: 500 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      new EduPageStrategy().getChanges({
+        cookie: undefined,
+        link: BASE_URL,
+        maxPosts: 20,
+        scraperId: SCRAPER_ID,
+      }),
+    ).rejects.toThrow('Timetable request failed with status 500');
     expect(cacheMocks.setSnapshots).not.toHaveBeenCalled();
   });
 });
@@ -304,11 +224,11 @@ describe('EduPageStrategy timetable changes', () => {
 
     expect(cacheMocks.setSnapshots).toHaveBeenCalledExactlyOnceWith(
       SCRAPER_ID,
-      { 'cards:v2:29': '[]', listing: makeListingSnapshot('29', ['28', '29']) },
+      { 'cards:v3:29': '[]', listing: makeListingSnapshot('29', ['28', '29']) },
     );
     expect(cacheMocks.setSnapshot).toHaveBeenCalledWith(
       SCRAPER_ID,
-      'cards:v2:29',
+      'cards:v3:29',
       '[]',
     );
   });
@@ -318,24 +238,15 @@ describe('EduPageStrategy timetable changes', () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
-        Response.json({
-          r: {
-            regular: {
-              // eslint-disable-next-line camelcase -- EduPage API field name
-              default_num: '29',
-              timetables: [
-                // eslint-disable-next-line camelcase -- EduPage API field name
-                { tt_num: '28' },
-                {
-                  datefrom: '2026-10-04',
-                  text: 'raspored-zimski-2026-27',
-                  // eslint-disable-next-line camelcase -- EduPage API field name
-                  tt_num: '29',
-                },
-              ],
-            },
+        Response.json([
+          {
+            dateFrom: '2026-10-04',
+            hidden: false,
+            id: '29',
+            title: 'raspored-zimski-2026-27',
           },
-        }),
+          { dateFrom: '', hidden: true, id: '28', title: '' },
+        ]),
       )
       .mockResolvedValueOnce(timetableResponse());
     vi.stubGlobal('fetch', fetchMock);
@@ -359,13 +270,11 @@ describe('EduPageStrategy timetable changes', () => {
 
   it('announces a switch back to an earlier timetable without diffing its stale lessons', async () => {
     mockSnapshots(makeListingSnapshot('29', ['28', '29']), {
-      'cards:v2:28': JSON.stringify([oldCard('card-1', 'Math')]),
-      'cards:v2:29': '[]',
+      'cards:v3:28': JSON.stringify([oldCard('card-1', 'Math')]),
+      'cards:v3:29': '[]',
     });
 
-    const result = await runStrategy('28', ['28', '29'], {
-      cards: [currentCardRow('card-1')],
-    });
+    const result = await runStrategy('28', ['28', '29'], [apiCard('card-1')]);
 
     expectSingleUpdatePost(result);
 
@@ -377,7 +286,7 @@ describe('EduPageStrategy timetable changes', () => {
   });
 
   it('notifies a newly listed timetable without a card snapshot', async () => {
-    mockSnapshots(makeListingSnapshot('28', ['28']), { 'cards:v2:28': '[]' });
+    mockSnapshots(makeListingSnapshot('28', ['28']), { 'cards:v3:28': '[]' });
 
     const result = await runStrategy('28', ['28', '29']);
 
@@ -388,7 +297,7 @@ describe('EduPageStrategy timetable changes', () => {
 
   it('does not notify removed timetables alongside a new active timetable', async () => {
     mockSnapshots(makeListingSnapshot('28', ['27', '28']), {
-      'cards:v2:28': '[]',
+      'cards:v3:28': '[]',
     });
 
     const result = await runStrategy('29', ['29']);
@@ -431,7 +340,7 @@ describe('EduPageStrategy timetable changes', () => {
   });
 
   it('keeps deactivation silent when the active timetable remains listed', async () => {
-    mockSnapshots(makeListingSnapshot('28', ['28']), { 'cards:v2:': '[]' });
+    mockSnapshots(makeListingSnapshot('28', ['28']), { 'cards:v3:': '[]' });
 
     const result = await runStrategy('', ['28']);
 
@@ -446,7 +355,7 @@ describe('EduPageStrategy timetable changes', () => {
     cacheMocks.getSnapshot.mockImplementation((_scraperId, key) => {
       if (key === LISTING_KEY) return listingSnapshot;
 
-      return key === 'cards:v2:29' ? '[]' : undefined;
+      return key === 'cards:v3:29' ? '[]' : undefined;
     });
     cacheMocks.setSnapshot.mockImplementation((_scraperId, key, value) => {
       if (key === 'listing') listingSnapshot = value;
@@ -467,7 +376,7 @@ describe('EduPageStrategy timetable changes', () => {
   });
 
   it('keeps unchanged listing and cards silent', async () => {
-    mockSnapshots(makeListingSnapshot('28', ['28']), { 'cards:v2:28': '[]' });
+    mockSnapshots(makeListingSnapshot('28', ['28']), { 'cards:v3:28': '[]' });
 
     const result = await runStrategy('28', ['28']);
 
@@ -478,22 +387,13 @@ describe('EduPageStrategy timetable changes', () => {
 describe('EduPageStrategy semantic card changes', () => {
   it('reports added and removed lessons in one detailed update', async () => {
     mockSnapshots(makeListingSnapshot('28', ['28']), {
-      'cards:v2:28': JSON.stringify([
+      'cards:v3:28': JSON.stringify([
         oldCard('card-1', 'Math'),
         oldCard('card-2', 'History'),
       ]),
     });
 
-    const result = await runStrategy('28', ['28'], {
-      cards: [
-        {
-          days: '1000000',
-          durationperiods: '1',
-          id: 'card-1',
-          lessonid: 'lesson-1',
-        },
-      ],
-    });
+    const result = await runStrategy('28', ['28'], [apiCard('card-1')]);
 
     expect(result.posts).toHaveLength(1);
 
@@ -508,41 +408,58 @@ describe('EduPageStrategy semantic card changes', () => {
     expect(content).toContain('**History**');
   });
 
-  it('ignores v1 card snapshots and re-baselines silently', async () => {
+  it('ignores v2 card snapshots and re-baselines silently', async () => {
     cacheMocks.getSnapshot.mockImplementation((_scraperId, key) => {
       if (key === LISTING_KEY) return makeListingSnapshot('28', ['28']);
 
-      return key === 'cards:28'
+      return key === 'cards:v2:28'
         ? JSON.stringify([oldCard('card-1', 'Math')])
         : undefined;
     });
 
-    const result = await runStrategy('28', ['28'], {
-      cards: [currentCardRow('card-1')],
-    });
+    const result = await runStrategy('28', ['28'], [apiCard('card-1')]);
 
     expect(result.posts).toStrictEqual([]);
   });
 
-  it('reads lesson durations when cards do not carry them', async () => {
+  it('stores what a lesson of the timetable API says', async () => {
     mockSnapshots(makeListingSnapshot('28', ['28']));
 
-    const result = await runStrategy('28', ['28'], {
-      cards: [{ days: '1000000', id: '*1', lessonid: 'lesson-1' }],
-      lookupRows: {
-        lessons: [
-          { durationperiods: '2', id: 'lesson-1', subjectid: 'subject-1' },
-        ],
-      },
-    });
+    const result = await runStrategy(
+      '28',
+      ['28'],
+      [
+        {
+          ...apiCard('card-1', {
+            classes: ['Group A'],
+            classrooms: ['Room A'],
+            teachers: ['Ada'],
+            weeks: '1',
+          }),
+          dayIndex: 2,
+          durationPeriods: 2,
+          endTime: '10:00',
+        },
+      ],
+    );
 
     result.commit();
 
     const savedCards =
-      cacheMocks.setSnapshots.mock.calls[0]?.[1]['cards:v2:28'];
+      cacheMocks.setSnapshots.mock.calls[0]?.[1]['cards:v3:28'];
 
-    expect(JSON.parse(savedCards ?? '[]')).toMatchObject([
-      { durationPeriods: '2' },
+    expect(JSON.parse(savedCards ?? '[]')).toStrictEqual([
+      {
+        cardId: 'card-1',
+        classes: ['Group A'],
+        classrooms: ['Room A'],
+        day: 'Среда',
+        durationPeriods: '2',
+        period: '08:00 - 10:00',
+        subject: 'Science',
+        teachers: ['Ada'],
+        weeks: '1',
+      },
     ]);
   });
 
@@ -553,16 +470,18 @@ describe('EduPageStrategy semantic card changes', () => {
       oldCard('old-c', 'Science', { weeks: 'week-b' }),
     ];
     mockSnapshots(makeListingSnapshot('28', ['28']), {
-      'cards:v2:28': JSON.stringify(previousCards),
+      'cards:v3:28': JSON.stringify(previousCards),
     });
 
-    const result = await runStrategy('28', ['28'], {
-      cards: [
-        currentCardRow('new-c', 'week-b'),
-        currentCardRow('new-b', 'week-a'),
-        currentCardRow('new-a', 'week-a'),
+    const result = await runStrategy(
+      '28',
+      ['28'],
+      [
+        apiCard('new-c', { weeks: 'week-b' }),
+        apiCard('new-b', { weeks: 'week-a' }),
+        apiCard('new-a', { weeks: 'week-a' }),
       ],
-    });
+    );
 
     expect(result.posts).toStrictEqual([]);
 
@@ -571,7 +490,7 @@ describe('EduPageStrategy semantic card changes', () => {
     expect(cacheMocks.setSnapshots).toHaveBeenCalledExactlyOnceWith(
       SCRAPER_ID,
       {
-        'cards:v2:28': JSON.stringify([
+        'cards:v3:28': JSON.stringify([
           oldCard('new-a', 'Science', { weeks: 'week-a' }),
           oldCard('new-b', 'Science', { weeks: 'week-a' }),
           oldCard('new-c', 'Science', { weeks: 'week-b' }),
@@ -587,7 +506,7 @@ describe('EduPageStrategy semantic list and aggregate changes', () => {
     const composed = 'é';
     const decomposed = 'e\u{301}';
     mockSnapshots(makeListingSnapshot('28', ['28']), {
-      'cards:v2:28': JSON.stringify([
+      'cards:v3:28': JSON.stringify([
         oldCard('old-card', 'Science', {
           classes: [composed, decomposed],
           classrooms: ['Room A', 'Room B'],
@@ -596,37 +515,22 @@ describe('EduPageStrategy semantic list and aggregate changes', () => {
       ]),
     });
 
-    const result = await runStrategy('28', ['28'], {
-      cards: [currentCardRow('new-card')],
-      lookupRows: {
-        classes: [
-          { id: 'class-composed', name: composed },
-          { id: 'class-decomposed', name: decomposed },
-        ],
-        classrooms: [
-          { id: 'room-a', name: 'Room A' },
-          { id: 'room-b', name: 'Room B' },
-        ],
-        lessons: [
-          {
-            classids: ['class-decomposed', 'class-composed'],
-            classroomids: ['room-b', 'room-a'],
-            id: 'lesson-1',
-            subjectid: 'subject-1',
-            teacherids: ['teacher-grace', 'teacher-ada'],
-          },
-        ],
-        teachers: [
-          { id: 'teacher-ada', name: 'Ada' },
-          { id: 'teacher-grace', name: 'Grace' },
-        ],
-      },
-    });
+    const result = await runStrategy(
+      '28',
+      ['28'],
+      [
+        apiCard('new-card', {
+          classes: [decomposed, composed],
+          classrooms: ['Room B', 'Room A'],
+          teachers: ['Grace', 'Ada'],
+        }),
+      ],
+    );
 
     expect(result.posts).toStrictEqual([]);
     expect(cacheMocks.getSnapshot).toHaveBeenCalledWith(
       SCRAPER_ID,
-      'cards:v2:28',
+      'cards:v3:28',
     );
 
     result.commit();
@@ -634,7 +538,7 @@ describe('EduPageStrategy semantic list and aggregate changes', () => {
     expect(cacheMocks.setSnapshots).toHaveBeenCalledExactlyOnceWith(
       SCRAPER_ID,
       {
-        'cards:v2:28': JSON.stringify([
+        'cards:v3:28': JSON.stringify([
           oldCard('new-card', 'Science', {
             classes: [decomposed, composed],
             classrooms: ['Room B', 'Room A'],
@@ -648,18 +552,20 @@ describe('EduPageStrategy semantic list and aggregate changes', () => {
 
   it('shows a single replaced lesson as a field change', async () => {
     mockSnapshots(makeListingSnapshot('28', ['28']), {
-      'cards:v2:28': JSON.stringify([
+      'cards:v3:28': JSON.stringify([
         oldCard('old-a', 'Science', { weeks: 'week-a' }),
         oldCard('old-b', 'Science', { weeks: 'week-b' }),
       ]),
     });
 
-    const result = await runStrategy('28', ['28'], {
-      cards: [
-        currentCardRow('new-a', 'week-a'),
-        currentCardRow('new-c', 'week-c'),
+    const result = await runStrategy(
+      '28',
+      ['28'],
+      [
+        apiCard('new-a', { weeks: 'week-a' }),
+        apiCard('new-c', { weeks: 'week-c' }),
       ],
-    });
+    );
 
     expect(result.posts).toHaveLength(1);
 
@@ -675,15 +581,17 @@ describe('EduPageStrategy semantic list and aggregate changes', () => {
 
   it('reports a pure card removal and commits only after delivery', async () => {
     mockSnapshots(makeListingSnapshot('28', ['28']), {
-      'cards:v2:28': JSON.stringify([
+      'cards:v3:28': JSON.stringify([
         oldCard('old-a', 'Science', { weeks: 'week-a' }),
         oldCard('old-b', 'Math', { weeks: 'week-b' }),
       ]),
     });
 
-    const result = await runStrategy('28', ['28'], {
-      cards: [currentCardRow('new-a', 'week-a')],
-    });
+    const result = await runStrategy(
+      '28',
+      ['28'],
+      [apiCard('new-a', { weeks: 'week-a' })],
+    );
 
     expect(result.posts).toHaveLength(1);
 
@@ -698,7 +606,7 @@ describe('EduPageStrategy semantic list and aggregate changes', () => {
     expect(cacheMocks.setSnapshots).toHaveBeenCalledExactlyOnceWith(
       SCRAPER_ID,
       {
-        'cards:v2:28': JSON.stringify([
+        'cards:v3:28': JSON.stringify([
           oldCard('new-a', 'Science', { weeks: 'week-a' }),
         ]),
         listing: makeListingSnapshot('28', ['28']),
@@ -708,12 +616,14 @@ describe('EduPageStrategy semantic list and aggregate changes', () => {
 
   it('combines timetable listing and card changes into a single update', async () => {
     mockSnapshots(makeListingSnapshot('28', ['28']), {
-      'cards:v2:28': JSON.stringify([oldCard('card-1', 'Old subject')]),
+      'cards:v3:28': JSON.stringify([oldCard('card-1', 'Old subject')]),
     });
 
-    const result = await runStrategy('28', ['28', '29'], {
-      cards: [currentCardRow('card-1', 'changed-week')],
-    });
+    const result = await runStrategy(
+      '28',
+      ['28', '29'],
+      [apiCard('card-1', { weeks: 'changed-week' })],
+    );
 
     expect(result.posts).toHaveLength(1);
 
@@ -733,13 +643,13 @@ describe('EduPageStrategy semantic list and aggregate changes', () => {
       else if (index < 216) weeks = `common-${index}`;
       else weeks = `added-${index}`;
 
-      return currentCardRow(`card-${index}`, weeks);
+      return apiCard(`card-${index}`, { weeks });
     });
     mockSnapshots(makeListingSnapshot('28', ['28']), {
-      'cards:v2:28': JSON.stringify(previousCards),
+      'cards:v3:28': JSON.stringify(previousCards),
     });
 
-    const result = await runStrategy('28', ['28'], { cards: currentCards });
+    const result = await runStrategy('28', ['28'], currentCards);
 
     expect(result.posts).toHaveLength(1);
 
@@ -753,24 +663,10 @@ describe('EduPageStrategy semantic list and aggregate changes', () => {
 });
 
 describe('EduPageStrategy inactive timetable behavior', () => {
-  it('skips card data fetching when EduPage has no active timetable', async () => {
+  it('skips card data fetching when no timetable is active', async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        Response.json({
-          r: {
-            regular: {
-              // eslint-disable-next-line camelcase -- EduPage API field name
-              default_num: '',
-              // eslint-disable-next-line camelcase -- EduPage API field name
-              timetables: [{ datefrom: '2026-02-23', tt_num: '28' }],
-            },
-          },
-        }),
-      )
-      .mockResolvedValueOnce(
-        Response.json({ r: { error: 'Timetable does not exists' } }),
-      );
+      .mockResolvedValueOnce(listingResponse('', ['28']));
     vi.stubGlobal('fetch', fetchMock);
     const strategy = new EduPageStrategy();
 
@@ -785,7 +681,7 @@ describe('EduPageStrategy inactive timetable behavior', () => {
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(cacheMocks.setSnapshot).toHaveBeenCalledWith(
       SCRAPER_ID,
-      'cards:v2:',
+      'cards:v3:',
       '[]',
     );
   });
@@ -796,20 +692,11 @@ describe('EduPageStrategy inactive timetable behavior', () => {
         return JSON.stringify({ defaultNum: '28', ttNums: ['28'] });
       }
 
-      return key === 'cards:v2:' ? '[]' : undefined;
+      return key === 'cards:v3:' ? '[]' : undefined;
     });
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
-      Response.json({
-        r: {
-          regular: {
-            // eslint-disable-next-line camelcase -- EduPage API field name
-            default_num: '',
-            // eslint-disable-next-line camelcase -- EduPage API field name
-            timetables: [{ datefrom: '2026-02-23', tt_num: '28' }],
-          },
-        },
-      }),
-    );
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(listingResponse('', ['28']));
     vi.stubGlobal('fetch', fetchMock);
     const strategy = new EduPageStrategy();
 
@@ -833,7 +720,7 @@ describe('EduPageStrategy inactive timetable behavior', () => {
     );
     expect(cacheMocks.setSnapshot).toHaveBeenCalledWith(
       SCRAPER_ID,
-      'cards:v2:',
+      'cards:v3:',
       '[]',
     );
   });

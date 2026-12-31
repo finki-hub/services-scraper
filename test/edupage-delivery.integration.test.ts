@@ -1,4 +1,3 @@
-/* eslint-disable camelcase -- EduPage wire fixtures use snake_case fields. */
 import type * as DiscordExports from 'discord.js';
 
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -34,7 +33,7 @@ type SendMock = ReturnType<
 >;
 
 const scraperId = 'edupage-delivery-integration';
-const cardsKey = 'cards:v2:28';
+const cardsKey = 'cards:v3:28';
 const stopLoopMessage = 'stop integration scraper';
 const stopLoopRegex = /stop integration scraper/u;
 const roleId = '123456789012345678';
@@ -42,80 +41,22 @@ const loopbackUrlRegex = /http:\/\/127\.0\.0\.1:\d+/u;
 
 const state: { fixture: Fixture | undefined } = { fixture: undefined };
 
-const makeTables = (updated: boolean) => {
-  const cards = Array.from({ length: 225 }, (_, index) => ({
-    days: updated ? '0100000' : '1000000',
-    durationperiods: updated ? '2' : '1',
-    id: `card-${index + 1}`,
-    lessonid: `lesson-${index + 1}`,
-    period: updated ? 'period-2' : 'period-1',
-    weeks: updated ? '2' : '1',
-  }));
-  const lessons = cards.map((card, index) => ({
-    classids: [updated ? 'class-new' : 'class-old'],
-    classroomids: [updated ? 'room-new' : 'room-old'],
-    id: card.lessonid,
-    subjectid: updated ? 'subject-new' : 'subject-old',
-    teacherids: [updated ? 'teacher-new' : 'teacher-old'],
-    variation: index,
-  }));
+const toEntities = (name: string) => [{ id: name, name, short: name }];
 
-  return {
-    r: {
-      dbiAccessorRes: {
-        tables: [
-          { data_rows: cards, id: 'cards' },
-          { data_rows: lessons, id: 'lessons' },
-          {
-            data_rows: [
-              { id: 'class-old', name: 'Group A' },
-              { id: 'class-new', name: 'Group B' },
-            ],
-            id: 'classes',
-          },
-          {
-            data_rows: [
-              { id: 'room-old', name: 'Room 1' },
-              { id: 'room-new', name: 'Room 2' },
-            ],
-            id: 'classrooms',
-          },
-          {
-            data_rows: [
-              {
-                endtime: '09:00',
-                id: 'period-1',
-                name: '1',
-                starttime: '08:00',
-              },
-              {
-                endtime: '10:00',
-                id: 'period-2',
-                name: '2',
-                starttime: '09:00',
-              },
-            ],
-            id: 'periods',
-          },
-          {
-            data_rows: [
-              { id: 'subject-old', name: 'Mathematics' },
-              { id: 'subject-new', name: 'Advanced Mathematics' },
-            ],
-            id: 'subjects',
-          },
-          {
-            data_rows: [
-              { firstname: 'Ada', id: 'teacher-old', lastname: 'Lovelace' },
-              { firstname: 'Grace', id: 'teacher-new', lastname: 'Hopper' },
-            ],
-            id: 'teachers',
-          },
-        ],
-      },
-    },
-  };
-};
+const makeTimetable = (updated: boolean) => ({
+  cards: Array.from({ length: 225 }, (_, index) => ({
+    classes: toEntities(updated ? 'Group B' : 'Group A'),
+    classrooms: toEntities(updated ? 'Room 2' : 'Room 1'),
+    dayIndex: updated ? 1 : 0,
+    durationPeriods: updated ? 2 : 1,
+    endTime: updated ? '11:00' : '09:00',
+    id: `card-${index + 1}`,
+    startTime: updated ? '09:00' : '08:00',
+    subject: { name: updated ? 'Advanced Mathematics' : 'Mathematics' },
+    teachers: toEntities(updated ? 'Grace Hopper' : 'Ada Lovelace'),
+    weeks: updated ? '2' : '1',
+  })),
+});
 
 const parseMessageComponents = (payload: unknown): unknown[] => {
   const message = payload as { components?: unknown };
@@ -169,24 +110,21 @@ const createFixture = async (): Promise<Fixture> => {
     const activeServer = createServer((request, response) => {
       requestCount += 1;
       response.setHeader('Content-Type', 'application/json');
-      if (request.url?.includes('ttviewer.js')) {
+      if (request.url === '/timetables') {
         response.end(
-          JSON.stringify({
-            r: {
-              regular: {
-                default_num: scenario.defaultNum,
-                timetables: scenario.timetableIds.map((tt_num) => ({
-                  name: `Timetable ${tt_num}`,
-                  tt_num,
-                })),
-              },
-            },
-          }),
+          JSON.stringify(
+            scenario.timetableIds.map((id) => ({
+              dateFrom: '',
+              hidden: id !== scenario.defaultNum,
+              id,
+              title: `Timetable ${id}`,
+            })),
+          ),
         );
         return;
       }
-      if (request.url?.includes('regulartt.js')) {
-        response.end(JSON.stringify(makeTables(scenario.updated)));
+      if (request.url === `/timetables/${scenario.defaultNum}`) {
+        response.end(JSON.stringify(makeTimetable(scenario.updated)));
         return;
       }
       response.statusCode = 404;
@@ -207,6 +145,7 @@ const createFixture = async (): Promise<Fixture> => {
     vi.doMock('../src/utils/constants.js', async (importOriginal) => ({
       ...(await importOriginal<Record<string, unknown>>()),
       CACHE_PATH: cachePath,
+      TIMETABLES_API_URL: link,
     }));
     vi.doMock('../src/utils/logger.js', () => ({
       logger: {
@@ -277,9 +216,6 @@ const createFixture = async (): Promise<Fixture> => {
 
 beforeEach(async () => {
   vi.resetModules();
-  vi.stubGlobal('Temporal', {
-    Now: { plainDateISO: () => ({ month: 8, year: 2_026 }) },
-  });
   vi.stubEnv('POSTHOG_KEY', '');
   vi.stubEnv('POSTHOG_HOST', 'https://analytics.invalid');
   state.fixture = await createFixture();
