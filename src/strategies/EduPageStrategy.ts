@@ -44,38 +44,45 @@ const ListingResponseSchema = z.array(ListingTimetableSchema).min(1);
 
 const NamedEntitySchema = z.object({ name: z.string() });
 
+// The API answers without lessons only when both EduPage and its archive fail.
 const TimetableResponseSchema = z.object({
-  cards: z.array(
-    z.object({
-      classes: z.array(NamedEntitySchema),
-      classrooms: z.array(NamedEntitySchema),
-      dayIndex: z.number(),
-      durationPeriods: z.number(),
-      endTime: z.string(),
-      id: z.string(),
-      startTime: z.string(),
-      subject: NamedEntitySchema,
-      teachers: z.array(NamedEntitySchema),
-      weeks: z.string(),
-    }),
-  ),
+  cards: z
+    .array(
+      z.object({
+        classes: z.array(NamedEntitySchema),
+        classrooms: z.array(NamedEntitySchema),
+        dayIndex: z.number(),
+        durationPeriods: z.number(),
+        endTime: z.string(),
+        id: z.string(),
+        startTime: z.string(),
+        subject: NamedEntitySchema,
+        teachers: z.array(NamedEntitySchema),
+        weeks: z.string(),
+      }),
+    )
+    .min(1),
 });
 
 const ListingSnapshotSchema = z.object({
-  cardsFetchedAt: z.number().optional(),
   defaultNum: z.string(),
   fetchedAt: z.number().optional(),
   ttNums: z.array(z.string()),
 });
 
-const ResolvedCardsSnapshotSchema = z.array(ResolvedCardSchema);
+const CardsSnapshotSchema = z.object({
+  cards: z.array(ResolvedCardSchema),
+  fetchedAt: z.number().optional(),
+});
 
+type CardsSnapshot = z.infer<typeof CardsSnapshotSchema>;
 type Fetched<T> = {
   // When EduPage gave the data, in epoch milliseconds; missing when the API
   // does not say.
   fetchedAt: number | undefined;
   value: T;
 };
+type ListingSnapshot = z.infer<typeof ListingSnapshotSchema>;
 type ListingTimetable = z.infer<typeof ListingTimetableSchema>;
 
 type TimetableResponse = z.infer<typeof TimetableResponseSchema>;
@@ -86,6 +93,8 @@ const getFetchedAt = (response: Response): number | undefined => {
   return fetchedAt > 0 ? fetchedAt : undefined;
 };
 
+// The API's caches can serve an older response after a newer one, which would
+// announce a change backwards and then again.
 const isOlder = (
   current: number | undefined,
   previous: number | undefined,
@@ -110,9 +119,10 @@ const toActivatedTimetable = (
     isNew: !previousTtNums.has(timetable.id),
   };
 
-const parseListingSnapshot = (
+const parseSnapshot = <T>(
+  schema: z.ZodType<T>,
   snapshot: string | undefined,
-): undefined | z.infer<typeof ListingSnapshotSchema> => {
+): T | undefined => {
   if (snapshot === undefined) {
     return undefined;
   }
@@ -127,107 +137,51 @@ const parseListingSnapshot = (
     throw error;
   }
 
-  const parsed = ListingSnapshotSchema.safeParse(value);
+  const parsed = schema.safeParse(value);
 
   return parsed.success ? parsed.data : undefined;
-};
-
-const parseCardsSnapshot = (
-  snapshot: string | undefined,
-): ResolvedCard[] | undefined => {
-  if (snapshot === undefined) {
-    return undefined;
-  }
-
-  let value: unknown;
-
-  try {
-    value = JSON.parse(snapshot);
-  } catch (error) {
-    if (error instanceof SyntaxError) return undefined;
-
-    throw error;
-  }
-
-  const parsed = ResolvedCardsSnapshotSchema.safeParse(value);
-
-  return parsed.success ? parsed.data : undefined;
-};
-
-// The API answers without lessons only when both EduPage and its archive fail.
-const assertNotEmptied = (
-  previousCards: ResolvedCard[] | undefined,
-  currentCards: ResolvedCard[],
-): void => {
-  if (currentCards.length === 0 && (previousCards ?? []).length > 0) {
-    throw new Error('The active timetable lost all of its lessons');
-  }
 };
 
 export class EduPageStrategy implements ScraperStrategy {
   public async getChanges(context: StrategyContext): Promise<StrategyResult> {
     const { link, scraperId } = context;
-    const { fetchedAt, value: timetables } = await this.fetchListing();
-    // EduPage shows the active timetable and hides the others.
-    const activeTimetable = timetables.find(({ hidden }) => !hidden);
-    const defaultNum = activeTimetable?.id ?? '';
-    const previousListingSnapshot = parseListingSnapshot(
+    const previousListing = parseSnapshot(
+      ListingSnapshotSchema,
       getSnapshot(scraperId, 'listing'),
     );
-    const isSameActive = defaultNum === previousListingSnapshot?.defaultNum;
-    const timetable =
-      defaultNum === '' ? undefined : await this.fetchTimetable(defaultNum);
-    const isListingOlder = isOlder(
-      fetchedAt,
-      previousListingSnapshot?.fetchedAt,
-    );
-
-    // The API's caches can serve an older response after a newer one, which
-    // would announce a change backwards and then again.
-    if (
-      isSameActive
-        ? isOlder(timetable?.fetchedAt, previousListingSnapshot.cardsFetchedAt)
-        : isListingOlder
-    ) {
-      return { commit: () => {}, posts: [] };
-    }
-
-    // An older listing with the same active timetable has nothing new, but the
-    // lessons can still have changed.
-    const listingSnapshot = isListingOlder
-      ? previousListingSnapshot
-      : { defaultNum, fetchedAt, ttNums: timetables.map(({ id }) => id) };
-    const currentCards =
-      timetable === undefined ? [] : this.resolveCards(timetable.value);
+    const { listing, timetables } = await this.getListing(previousListing);
+    const { defaultNum } = listing;
     // Versioned because v2 snapshots, read from EduPage itself, end a lesson
     // after its first period and would diff every longer one once; a missing v3
     // snapshot re-baselines silently instead.
     const cardsKey = `cards:v3:${defaultNum}`;
-    const previousCards = parseCardsSnapshot(getSnapshot(scraperId, cardsKey));
-
-    if (isSameActive) assertNotEmptied(previousCards, currentCards);
+    const previousCards = parseSnapshot(
+      CardsSnapshotSchema,
+      getSnapshot(scraperId, cardsKey),
+    );
+    const currentCards = await this.getCards(defaultNum, previousCards);
 
     const commit = () => {
       setSnapshots(scraperId, {
         [cardsKey]: JSON.stringify(currentCards),
-        listing: JSON.stringify({
-          ...listingSnapshot,
-          cardsFetchedAt: timetable?.fetchedAt,
-        }),
+        listing: JSON.stringify(listing),
       });
     };
 
-    if (previousListingSnapshot === undefined) {
+    if (previousListing === undefined) {
       commit();
 
       return { commit: () => {}, posts: [] };
     }
 
-    const previousTtNums = new Set(previousListingSnapshot.ttNums);
+    const previousTtNums = new Set(previousListing.ttNums);
+    const isSameActive = defaultNum === previousListing.defaultNum;
     const activatedTimetable = isSameActive
       ? undefined
-      : toActivatedTimetable(activeTimetable, previousTtNums);
-
+      : toActivatedTimetable(
+          timetables.find(({ id }) => id === defaultNum),
+          previousTtNums,
+        );
     // A newly published timetable that is also active is announced only once.
     const publishedTimetables = timetables
       .filter(
@@ -240,7 +194,7 @@ export class EduPageStrategy implements ScraperStrategy {
     // switch, an older snapshot of it could be months out of date.
     const cardDiff =
       previousCards !== undefined && isSameActive
-        ? diffCards(previousCards, currentCards)
+        ? diffCards(previousCards.cards, currentCards.cards)
         : undefined;
 
     if (
@@ -297,6 +251,45 @@ export class EduPageStrategy implements ScraperStrategy {
     return {
       fetchedAt: getFetchedAt(response),
       value: TimetableResponseSchema.parse(await response.json()),
+    };
+  }
+
+  private async getCards(
+    id: string,
+    previous: CardsSnapshot | undefined,
+  ): Promise<CardsSnapshot> {
+    if (id === '') return { cards: [] };
+
+    const { fetchedAt, value } = await this.fetchTimetable(id);
+
+    return previous !== undefined && isOlder(fetchedAt, previous.fetchedAt)
+      ? previous
+      : {
+          cards: this.resolveCards(value),
+          fetchedAt: fetchedAt ?? previous?.fetchedAt,
+        };
+  }
+
+  // The current listing and its timetables; an older response than the saved
+  // one leaves that as it is and has nothing to announce.
+  private async getListing(previous: ListingSnapshot | undefined): Promise<{
+    listing: ListingSnapshot;
+    timetables: ListingTimetable[];
+  }> {
+    const { fetchedAt, value: timetables } = await this.fetchListing();
+
+    if (previous !== undefined && isOlder(fetchedAt, previous.fetchedAt)) {
+      return { listing: previous, timetables: [] };
+    }
+
+    return {
+      listing: {
+        // EduPage shows the active timetable and hides the others.
+        defaultNum: timetables.find(({ hidden }) => !hidden)?.id ?? '',
+        fetchedAt: fetchedAt ?? previous?.fetchedAt,
+        ttNums: timetables.map(({ id }) => id),
+      },
+      timetables,
     };
   }
 

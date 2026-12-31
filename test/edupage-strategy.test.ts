@@ -54,6 +54,14 @@ const oldCard = (
   weeks: options.weeks ?? '',
 });
 
+const makeCardsSnapshot = (
+  cards: Array<ReturnType<typeof oldCard>>,
+  fetchedAt?: number,
+): string => JSON.stringify({ cards, fetchedAt });
+
+// The saved lessons of the timetable runStrategy answers with.
+const LESSONS = makeCardsSnapshot([oldCard('card-1', 'Science')]);
+
 const toEntities = (names: string[] = []) =>
   names.map((name) => ({ id: name, name, short: name }));
 
@@ -94,13 +102,13 @@ const listingResponse = (defaultNum: string, ttNums: string[]): Response =>
     })),
   );
 
-const timetableResponse = (cards: ApiCard[] = []): Response =>
+const timetableResponse = (cards: ApiCard[] = [apiCard('card-1')]): Response =>
   Response.json({ cards });
 
 const runStrategy = async (
   defaultNum: string,
   ttNums: string[],
-  cards: ApiCard[] = [],
+  cards: ApiCard[] = [apiCard('card-1')],
 ): Promise<Awaited<ReturnType<EduPageStrategy['getChanges']>>> => {
   const fetchMock = vi
     .fn<typeof fetch>()
@@ -149,7 +157,7 @@ describe('EduPageStrategy baselines and request errors', () => {
     expect(cacheMocks.setSnapshots).toHaveBeenCalledExactlyOnceWith(
       SCRAPER_ID,
       {
-        'cards:v3:29': '[]',
+        'cards:v3:29': LESSONS,
         listing: makeListingSnapshot('29', ['29']),
       },
     );
@@ -224,12 +232,15 @@ describe('EduPageStrategy timetable changes', () => {
 
     expect(cacheMocks.setSnapshots).toHaveBeenCalledExactlyOnceWith(
       SCRAPER_ID,
-      { 'cards:v3:29': '[]', listing: makeListingSnapshot('29', ['28', '29']) },
+      {
+        'cards:v3:29': LESSONS,
+        listing: makeListingSnapshot('29', ['28', '29']),
+      },
     );
     expect(cacheMocks.setSnapshot).toHaveBeenCalledWith(
       SCRAPER_ID,
       'cards:v3:29',
-      '[]',
+      LESSONS,
     );
   });
 
@@ -270,8 +281,8 @@ describe('EduPageStrategy timetable changes', () => {
 
   it('announces a switch back to an earlier timetable without diffing its stale lessons', async () => {
     mockSnapshots(makeListingSnapshot('29', ['28', '29']), {
-      'cards:v3:28': JSON.stringify([oldCard('card-1', 'Math')]),
-      'cards:v3:29': '[]',
+      'cards:v3:28': makeCardsSnapshot([oldCard('card-1', 'Math')]),
+      'cards:v3:29': LESSONS,
     });
 
     const result = await runStrategy('28', ['28', '29'], [apiCard('card-1')]);
@@ -286,7 +297,9 @@ describe('EduPageStrategy timetable changes', () => {
   });
 
   it('notifies a newly listed timetable without a card snapshot', async () => {
-    mockSnapshots(makeListingSnapshot('28', ['28']), { 'cards:v3:28': '[]' });
+    mockSnapshots(makeListingSnapshot('28', ['28']), {
+      'cards:v3:28': LESSONS,
+    });
 
     const result = await runStrategy('28', ['28', '29']);
 
@@ -297,7 +310,7 @@ describe('EduPageStrategy timetable changes', () => {
 
   it('does not notify removed timetables alongside a new active timetable', async () => {
     mockSnapshots(makeListingSnapshot('28', ['27', '28']), {
-      'cards:v3:28': '[]',
+      'cards:v3:28': LESSONS,
     });
 
     const result = await runStrategy('29', ['29']);
@@ -330,7 +343,9 @@ describe('EduPageStrategy timetable changes', () => {
   });
 
   it('keeps deactivation silent when the active timetable remains listed', async () => {
-    mockSnapshots(makeListingSnapshot('28', ['28']), { 'cards:v3:': '[]' });
+    mockSnapshots(makeListingSnapshot('28', ['28']), {
+      'cards:v3:': makeCardsSnapshot([]),
+    });
 
     const result = await runStrategy('', ['28']);
 
@@ -345,7 +360,7 @@ describe('EduPageStrategy timetable changes', () => {
     cacheMocks.getSnapshot.mockImplementation((_scraperId, key) => {
       if (key === LISTING_KEY) return listingSnapshot;
 
-      return key === 'cards:v3:29' ? '[]' : undefined;
+      return key === 'cards:v3:29' ? LESSONS : undefined;
     });
     cacheMocks.setSnapshot.mockImplementation((_scraperId, key, value) => {
       if (key === 'listing') listingSnapshot = value;
@@ -366,7 +381,9 @@ describe('EduPageStrategy timetable changes', () => {
   });
 
   it('keeps unchanged listing and cards silent', async () => {
-    mockSnapshots(makeListingSnapshot('28', ['28']), { 'cards:v3:28': '[]' });
+    mockSnapshots(makeListingSnapshot('28', ['28']), {
+      'cards:v3:28': LESSONS,
+    });
 
     const result = await runStrategy('28', ['28']);
 
@@ -377,7 +394,7 @@ describe('EduPageStrategy timetable changes', () => {
 describe('EduPageStrategy semantic card changes', () => {
   it('reports added and removed lessons in one detailed update', async () => {
     mockSnapshots(makeListingSnapshot('28', ['28']), {
-      'cards:v3:28': JSON.stringify([
+      'cards:v3:28': makeCardsSnapshot([
         oldCard('card-1', 'Math'),
         oldCard('card-2', 'History'),
       ]),
@@ -435,22 +452,23 @@ describe('EduPageStrategy semantic card changes', () => {
 
     result.commit();
 
-    const savedCards =
-      cacheMocks.setSnapshots.mock.calls[0]?.[1]['cards:v3:28'];
+    const saved = cacheMocks.setSnapshots.mock.calls[0]?.[1]['cards:v3:28'];
 
-    expect(JSON.parse(savedCards ?? '[]')).toStrictEqual([
-      {
-        cardId: 'card-1',
-        classes: ['Group A'],
-        classrooms: ['Room A'],
-        day: 'Среда',
-        durationPeriods: '2',
-        period: '08:00 - 10:00',
-        subject: 'Science',
-        teachers: ['Ada'],
-        weeks: '1',
-      },
-    ]);
+    expect(saved).toBe(
+      makeCardsSnapshot([
+        {
+          cardId: 'card-1',
+          classes: ['Group A'],
+          classrooms: ['Room A'],
+          day: 'Среда',
+          durationPeriods: '2',
+          period: '08:00 - 10:00',
+          subject: 'Science',
+          teachers: ['Ada'],
+          weeks: '1',
+        },
+      ]),
+    );
   });
 
   it('silences ID renumbering, card reordering, and duplicate-preserving semantic matches', async () => {
@@ -460,7 +478,7 @@ describe('EduPageStrategy semantic card changes', () => {
       oldCard('old-c', 'Science', { weeks: 'week-b' }),
     ];
     mockSnapshots(makeListingSnapshot('28', ['28']), {
-      'cards:v3:28': JSON.stringify(previousCards),
+      'cards:v3:28': makeCardsSnapshot(previousCards),
     });
 
     const result = await runStrategy(
@@ -480,7 +498,7 @@ describe('EduPageStrategy semantic card changes', () => {
     expect(cacheMocks.setSnapshots).toHaveBeenCalledExactlyOnceWith(
       SCRAPER_ID,
       {
-        'cards:v3:28': JSON.stringify([
+        'cards:v3:28': makeCardsSnapshot([
           oldCard('new-a', 'Science', { weeks: 'week-a' }),
           oldCard('new-b', 'Science', { weeks: 'week-a' }),
           oldCard('new-c', 'Science', { weeks: 'week-b' }),
@@ -496,7 +514,7 @@ describe('EduPageStrategy semantic list and aggregate changes', () => {
     const composed = 'é';
     const decomposed = 'e\u{301}';
     mockSnapshots(makeListingSnapshot('28', ['28']), {
-      'cards:v3:28': JSON.stringify([
+      'cards:v3:28': makeCardsSnapshot([
         oldCard('old-card', 'Science', {
           classes: [composed, decomposed],
           classrooms: ['Room A', 'Room B'],
@@ -528,7 +546,7 @@ describe('EduPageStrategy semantic list and aggregate changes', () => {
     expect(cacheMocks.setSnapshots).toHaveBeenCalledExactlyOnceWith(
       SCRAPER_ID,
       {
-        'cards:v3:28': JSON.stringify([
+        'cards:v3:28': makeCardsSnapshot([
           oldCard('new-card', 'Science', {
             classes: [decomposed, composed],
             classrooms: ['Room B', 'Room A'],
@@ -542,7 +560,7 @@ describe('EduPageStrategy semantic list and aggregate changes', () => {
 
   it('shows a single replaced lesson as a field change', async () => {
     mockSnapshots(makeListingSnapshot('28', ['28']), {
-      'cards:v3:28': JSON.stringify([
+      'cards:v3:28': makeCardsSnapshot([
         oldCard('old-a', 'Science', { weeks: 'week-a' }),
         oldCard('old-b', 'Science', { weeks: 'week-b' }),
       ]),
@@ -571,7 +589,7 @@ describe('EduPageStrategy semantic list and aggregate changes', () => {
 
   it('reports a pure card removal and commits only after delivery', async () => {
     mockSnapshots(makeListingSnapshot('28', ['28']), {
-      'cards:v3:28': JSON.stringify([
+      'cards:v3:28': makeCardsSnapshot([
         oldCard('old-a', 'Science', { weeks: 'week-a' }),
         oldCard('old-b', 'Math', { weeks: 'week-b' }),
       ]),
@@ -596,7 +614,7 @@ describe('EduPageStrategy semantic list and aggregate changes', () => {
     expect(cacheMocks.setSnapshots).toHaveBeenCalledExactlyOnceWith(
       SCRAPER_ID,
       {
-        'cards:v3:28': JSON.stringify([
+        'cards:v3:28': makeCardsSnapshot([
           oldCard('new-a', 'Science', { weeks: 'week-a' }),
         ]),
         listing: makeListingSnapshot('28', ['28']),
@@ -606,7 +624,7 @@ describe('EduPageStrategy semantic list and aggregate changes', () => {
 
   it('combines timetable listing and card changes into a single update', async () => {
     mockSnapshots(makeListingSnapshot('28', ['28']), {
-      'cards:v3:28': JSON.stringify([oldCard('card-1', 'Old subject')]),
+      'cards:v3:28': makeCardsSnapshot([oldCard('card-1', 'Old subject')]),
     });
 
     const result = await runStrategy(
@@ -636,7 +654,7 @@ describe('EduPageStrategy semantic list and aggregate changes', () => {
       return apiCard(`card-${index}`, { weeks });
     });
     mockSnapshots(makeListingSnapshot('28', ['28']), {
-      'cards:v3:28': JSON.stringify(previousCards),
+      'cards:v3:28': makeCardsSnapshot(previousCards),
     });
 
     const result = await runStrategy('28', ['28'], currentCards);
@@ -672,7 +690,7 @@ describe('EduPageStrategy inactive timetable behavior', () => {
     expect(cacheMocks.setSnapshot).toHaveBeenCalledWith(
       SCRAPER_ID,
       'cards:v3:',
-      '[]',
+      makeCardsSnapshot([]),
     );
   });
 
@@ -682,7 +700,7 @@ describe('EduPageStrategy inactive timetable behavior', () => {
         return JSON.stringify({ defaultNum: '28', ttNums: ['28'] });
       }
 
-      return key === 'cards:v3:' ? '[]' : undefined;
+      return key === 'cards:v3:' ? makeCardsSnapshot([]) : undefined;
     });
     const fetchMock = vi
       .fn<typeof fetch>()
@@ -711,7 +729,7 @@ describe('EduPageStrategy inactive timetable behavior', () => {
     expect(cacheMocks.setSnapshot).toHaveBeenCalledWith(
       SCRAPER_ID,
       'cards:v3:',
-      '[]',
+      makeCardsSnapshot([]),
     );
   });
 });
@@ -749,21 +767,18 @@ describe('EduPageStrategy out-of-order responses', () => {
   const OLD = 1_000;
   const SAVED = 2_000;
   const NEW = 3_000;
-
-  const saved = {
-    cardsFetchedAt: SAVED,
+  const savedListing = {
     defaultNum: '28',
     fetchedAt: SAVED,
     ttNums: ['27', '28'],
   };
+  const savedCards = makeCardsSnapshot([oldCard('card-1', 'Science')], SAVED);
 
   beforeEach(() => {
-    mockSnapshots(JSON.stringify(saved), {
-      'cards:v3:28': JSON.stringify([oldCard('card-1', 'Science')]),
-    });
+    mockSnapshots(JSON.stringify(savedListing), { 'cards:v3:28': savedCards });
   });
 
-  it('ignores lessons older than the saved ones', async () => {
+  it('keeps the saved lessons over older ones', async () => {
     const result = await runDated(
       { active: '28', fetchedAt: NEW, ids: ['27', '28'] },
       { cards: [apiCard('card-1', { weeks: 'old' })], fetchedAt: OLD },
@@ -772,22 +787,48 @@ describe('EduPageStrategy out-of-order responses', () => {
     result.commit();
 
     expect(result.posts).toStrictEqual([]);
-    expect(cacheMocks.setSnapshots).not.toHaveBeenCalled();
+    expect(cacheMocks.setSnapshots).toHaveBeenCalledExactlyOnceWith(
+      SCRAPER_ID,
+      {
+        'cards:v3:28': savedCards,
+        listing: JSON.stringify({ ...savedListing, fetchedAt: NEW }),
+      },
+    );
   });
 
-  it('ignores an older listing with another active timetable', async () => {
+  it('announces a new timetable beside older lessons', async () => {
     const result = await runDated(
-      { active: '27', fetchedAt: OLD, ids: ['27'] },
+      { active: '28', fetchedAt: NEW, ids: ['27', '28', '29'] },
+      { cards: [apiCard('card-1', { weeks: 'old' })], fetchedAt: OLD },
+    );
+
+    expectSingleUpdatePost(result);
+
+    const content = JSON.stringify(result.posts[0]?.component.toJSON());
+
+    expect(content).toContain('**Нов распоред:** Timetable 29');
+    expect(content).not.toContain('Изменети часови');
+  });
+
+  it('keeps the saved listing over an older one', async () => {
+    const result = await runDated(
+      { active: '27', fetchedAt: OLD, ids: ['26', '27'] },
       { cards: [apiCard('card-1')], fetchedAt: NEW },
     );
 
     result.commit();
 
     expect(result.posts).toStrictEqual([]);
-    expect(cacheMocks.setSnapshots).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenLastCalledWith(
+      'https://timetables-api.finki-hub.com/timetables/28',
+      expect.anything(),
+    );
+    expect(cacheMocks.setSnapshots.mock.calls[0]?.[1]['listing']).toBe(
+      JSON.stringify(savedListing),
+    );
   });
 
-  it('announces newer lessons beside an older listing and keeps the saved one', async () => {
+  it('announces newer lessons beside an older listing', async () => {
     const result = await runDated(
       { active: '28', fetchedAt: OLD, ids: ['28'] },
       { cards: [apiCard('card-1', { weeks: 'new' })], fetchedAt: NEW },
@@ -795,20 +836,29 @@ describe('EduPageStrategy out-of-order responses', () => {
 
     expectSingleUpdatePost(result);
 
-    result.commit();
-
-    expect(
-      JSON.parse(cacheMocks.setSnapshots.mock.calls[0]?.[1]['listing'] ?? ''),
-    ).toStrictEqual({ ...saved, cardsFetchedAt: NEW });
+    expect(JSON.stringify(result.posts[0]?.component.toJSON())).toContain(
+      'Изменети часови',
+    );
   });
 
-  it('rejects an active timetable that lost all of its lessons', async () => {
+  it('keeps the saved times when the responses have none', async () => {
+    const result = await runStrategy('28', ['27', '28']);
+
+    result.commit();
+
+    expect(cacheMocks.setSnapshots).toHaveBeenCalledExactlyOnceWith(
+      SCRAPER_ID,
+      { 'cards:v3:28': savedCards, listing: JSON.stringify(savedListing) },
+    );
+  });
+
+  it('rejects an active timetable without lessons before any snapshot commit', async () => {
     await expect(
       runDated(
-        { active: '28', fetchedAt: NEW, ids: ['27', '28'] },
+        { active: '29', fetchedAt: NEW, ids: ['28', '29'] },
         { cards: [], fetchedAt: NEW },
       ),
-    ).rejects.toThrow('The active timetable lost all of its lessons');
+    ).rejects.toThrow('Too small');
     expect(cacheMocks.setSnapshots).not.toHaveBeenCalled();
   });
 });
